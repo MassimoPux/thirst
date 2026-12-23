@@ -1,8 +1,12 @@
 # Thirst
 
-A real-life social deduction game set in a gothic town, played around a house with phones and QR codes.
+A real-life social deduction game set in a gothic Carpathian village, played around a house with phones and QR codes.
 
 One player starts as a vampire. Their thirst never stops rising, and the higher it gets, the more obvious they become. They have to turn other players before they're found, so the infection outlives them. Humans race between sites doing tasks to hold back the doom meter, and earn stakes from group tasks to hunt the vampires down.
+
+## Look
+
+Candlelit parchment cards with red cross-stitch bands like an embroidered rushnyk, icon gold for anything you press, oxblood for danger, a skyline of onion domes under a crescent moon, and Ruslan Display / Old Standard TT lettering.
 
 ## Running it
 
@@ -37,13 +41,13 @@ No dependencies: plain Node.js (18+). Deploy to Render as a Web Service with `re
 - **Leech events** come privately at intervals. The vampire picks anyone and holds for 12 s (10 s on Quick) to pause their thirst. The victim is told, and runs cold for a while. No leeching the same person twice in a row.
 - **Turning** has a long cooldown. The bitten player is told, but not by whom, and turns when the bite window ends unless the Priest blesses them. Turning raises the sire's thirst by 10%.
 - **Stakes:** staking a vampire or a bitten player kills only them. Staking an innocent kills both. Vampires can use stakes too. Roles are revealed on death.
-- **Solo tasks** spawn at random sites. A second player who scans watches instead. A failed task names the doer publicly. Failed or expired tasks add 1 doom.
+- **Solo tasks** spawn at random sites: Trace the Wards (memory), Count the Vigil (counting), Light the Icon Lamps (speed), Draw from the Holy Well (timing; leaves you cold) and Braid the Garlic (vampires can't). A second player who scans watches instead. A failed task names the doer publicly. Failed or expired tasks add 1 doom.
 - **Group tasks** need 3–4 players at one site. Success gives a stake to a random human in the group (bitten players are less likely; vampires never). Failure adds 3 doom and the announcement narrows down who was involved, without saying why. Five kinds, never the same twice in a row:
-  - **Silent ordering:** everyone has a secret number and taps in ascending order without talking, with one spare life. A failure names who played out of order.
-  - **Describe the runes:** a leader sees a grid of 12 runes; everyone else describes their own rune out loud and the leader picks each one. Sometimes two people secretly share a rune. A failure names the describers whose runes didn't match, and the leader.
-  - **Hold the line:** everyone holds, split into Left and Right sides, and lets go together when the cue appears (1.5 s window). A failure names the side that broke.
-  - **Call the flames:** spotter and actor pairs (or one spotter and two actors with 3 people). The spotter calls a flame's colour; the actor taps it, three in a row, 8 s each. A failure names the pair.
-  - **The tithe:** everyone secretly holds 3–7 candles and gives what they choose; the total must reach 80% of all candles. Only the total is revealed.
+  - **Toll the Bells** (silent ordering): everyone has a secret bell number and taps in ascending order without talking, with one spare life. A failure names who played out of order.
+  - **Copy the Grave Marks** (description): a scribe sees a page of 12 grave marks; everyone else reads the mark on their gravestone out loud and the scribe copies each one. Sometimes two people secretly share a mark. A failure names the readers whose marks didn't match, and the scribe.
+  - **Bar the Gate** (synchronised hold): everyone holds a chain, split into left and right, and lets go together when the bar drops (1.5 s window). A failure names the chain that slipped.
+  - **Signal Fires** (stations): watchman and keeper pairs (or one watchman and two keepers with 3 people). The watchman calls a fire's colour; the keeper lights it, three in a row, 8 s each. A failure names the pair.
+  - **The Candle Tithe** (secret contribution): everyone secretly holds 3–7 church candles and gives what they choose; the total must reach 80% of all candles. Only the total is revealed.
 - **Corrupted input** reaches group tasks too: a vampire's number, rune, flame or cue can be shown wrong, and their taps or gifts can be scrambled.
 - **Town bell:** anyone can ring it to call everyone to the town square. Nobody has to come.
 - **Dead players** spectate and see everyone's roles.

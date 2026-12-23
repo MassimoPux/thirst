@@ -55,10 +55,11 @@ const FIXED = {
 
 const ROLE_NAMES = { human: 'Human', hunter: 'Hunter', priest: 'Priest', vampire: 'Vampire' };
 const SOLO_TYPES = ['runes', 'candles', 'lamps', 'well'];
+// Solo: runes, candles, lamps, well, garlic. Group: ordering, describe, hold, stations, tithe.
 const TASK_NAMES = {
-  runes: 'Remember the runes', candles: 'Count the candles', lamps: 'Light the lamps',
-  well: 'Draw from the well', garlic: 'Hang the garlic', ordering: 'Silent ordering',
-  describe: 'Describe the runes', hold: 'Hold the line', stations: 'Call the flames', tithe: 'The tithe',
+  runes: 'Trace the Wards', candles: 'Count the Vigil', lamps: 'Light the Icon Lamps',
+  well: 'Draw from the Holy Well', garlic: 'Braid the Garlic', ordering: 'Toll the Bells',
+  describe: 'Copy the Grave Marks', hold: 'Bar the Gate', stations: 'Signal Fires', tithe: 'The Candle Tithe',
 };
 const RUNES = ['ᚠ', 'ᚢ', 'ᚦ', 'ᚨ', 'ᚱ', 'ᚲ', 'ᚷ', 'ᚹ', 'ᚺ', 'ᚾ'];
 const ITEMS = ['onion', 'rose', 'bone', 'candle', 'coin', 'key', 'apple', 'feather'];
@@ -219,7 +220,7 @@ class Game {
     for (let i = 0; i < FIXED.startingTasks; i++) this.spawnSolo(now);
     this.nextSoloAt = now + this.soloInterval();
     const v = all.find((p) => p.role === 'vampire');
-    this.event(now, 'start', 'Night falls on the town. One of you is a vampire.', true);
+    this.event(now, 'start', 'Night falls on the village. One of you is a vampire.', true);
     this.event(now, 'roles', `Roles: ${all.map((p) => `${p.name} (${ROLE_NAMES[p.role]})`).join(', ')}`, false);
     if (v) this.event(now, 'note', `${v.name} is the starting vampire.`, false);
   }
@@ -320,7 +321,7 @@ class Game {
       members: [], begunAt: null, endsAt: null, g: null,
     };
     this.tasks.set(task.id, task);
-    this.event(now, 'collab', `A group task has appeared at ${this.label(task.site)}. It needs ${FIXED.collabMin}–${FIXED.collabMax} people.`, true);
+    this.event(now, 'collab', `${TASK_NAMES[task.type]} at ${this.label(task.site)} needs ${FIXED.collabMin}–${FIXED.collabMax} people.`, true);
     return task;
   }
 
@@ -538,14 +539,14 @@ class Game {
       let r = rand() * total;
       for (const q of pool) { r -= q.bitten ? 0.5 : 1; if (r <= 0) { winner = q; break; } }
       if (!winner && pool.length) winner = pool[pool.length - 1];
-      this.event(now, 'collabdone', `The group at ${where} completed ${TASK_NAMES[task.type]}${detail ? ` (${detail})` : ''}. A stake has been forged for one of them.`, true);
+      this.event(now, 'collabdone', `The group at ${where} completed ${TASK_NAMES[task.type]}${detail ? `: ${detail}` : ''}. A stake has been forged for one of them.`, true);
       if (winner) {
         winner.stakes++;
         this.tell(now, winner.id, `You were given a stake from the group task at ${where}. Keep it quiet.`, 'stake');
       }
     } else {
       this.addDoom(FIXED.doomCollab, now);
-      this.event(now, 'fail', `The group at ${where} failed ${TASK_NAMES[task.type]} (${detail || 'failed'}).`, true);
+      this.event(now, 'fail', `The group at ${where} failed ${TASK_NAMES[task.type]}${detail ? `: ${detail}` : ''}.`, true);
     }
   }
 
@@ -1009,7 +1010,6 @@ const GROUP = {
   // Everyone gets a secret number and taps in ascending order without talking.
   ordering: {
     limit: 60000,
-    help: 'Everyone gets a secret number. Without talking, each of you taps Play when you think yours is the lowest left.',
     begin(g, task, now) {
       const z = task.g;
       z.numbers = {}; z.shown = {}; z.played = []; z.lives = 1; z.mistakes = [];
@@ -1056,7 +1056,6 @@ const GROUP = {
   // One leader sees a grid of runes. Everyone else describes their rune aloud.
   describe: {
     limit: 75000,
-    help: 'One of you is the leader and sees a grid of runes. Everyone else describes their own rune out loud, and the leader picks each one.',
     begin(g, task, now) {
       const z = task.g;
       const living = g.livingMembers(task);
@@ -1076,7 +1075,7 @@ const GROUP = {
     },
     act(g, task, p, a, now) {
       const z = task.g;
-      if (p.id !== z.leader) fail('Only the leader picks. Describe your rune out loud.');
+      if (p.id !== z.leader) fail('Only the scribe picks. Read your mark out loud.');
       if (a.move === 'assign') {
         if (!z.describers.includes(a.who)) fail('Pick one of the describers.');
         if (!z.grid.includes(a.rune)) fail('Pick a rune from the grid.');
@@ -1091,15 +1090,15 @@ const GROUP = {
     },
     lost(g, task, q, now) {
       const z = task.g;
-      if (q.id === z.leader) return g.finishCollab(task, false, now, `the leader, ${q.name}, was lost`);
+      if (q.id === z.leader) return g.finishCollab(task, false, now, `the scribe, ${q.name}, was lost`);
       z.describers = z.describers.filter((id) => id !== q.id);
-      if (!z.describers.length) g.finishCollab(task, false, now, 'no one was left to describe');
+      if (!z.describers.length) g.finishCollab(task, false, now, 'no one was left to read the graves');
     },
     check(g, task, now) {
       const z = task.g;
       const wrong = z.describers.filter((id) => z.picks[id] !== z.runes[id]);
       if (!wrong.length) return g.finishCollab(task, true, now, null);
-      g.finishCollab(task, false, now, `${wrong.length === 1 ? 'the rune' : 'the runes'} from ${names(g, wrong)} didn't match what the leader, ${g.nm(z.leader)}, picked`);
+      g.finishCollab(task, false, now, `${wrong.length === 1 ? 'the mark' : 'the marks'} read by ${names(g, wrong)} didn't match what the scribe, ${g.nm(z.leader)}, copied`);
     },
     view(g, task, p) {
       const z = task.g;
@@ -1124,11 +1123,10 @@ const GROUP = {
   // Everyone holds, then releases together when the cue appears.
   hold: {
     limit: 60000,
-    help: 'Everyone presses and holds. When the cue appears, everyone lets go at once. Let go early, or too late, and your side breaks the line.',
     begin(g, task) {
       const z = task.g;
       z.side = {};
-      shuffle(g.livingMembers(task)).forEach((id, i) => { z.side[id] = i % 2 ? 'Right' : 'Left'; });
+      shuffle(g.livingMembers(task)).forEach((id, i) => { z.side[id] = i % 2 ? 'right' : 'left'; });
       z.holding = {}; z.released = {}; z.armedAt = null; z.cueAt = null; z.shownCue = {}; z.botAt = {};
     },
     act(g, task, p, a, now) {
@@ -1171,15 +1169,15 @@ const GROUP = {
         if (t == null && final) broke.add(z.side[id]);
       }
       if (broke.size) {
-        const sides = [...broke].map((s) => `the ${s} side (${names(g, living.filter((id) => z.side[id] === s))})`);
-        return g.finishCollab(task, false, now, `${sides.join(' and ')} broke the line`);
+        const sides = [...broke].map((s) => `the ${s} chain (${names(g, living.filter((id) => z.side[id] === s))})`);
+        return g.finishCollab(task, false, now, `${sides.join(' and ')} slipped`);
       }
       if (living.every((id) => z.released[id] != null)) g.finishCollab(task, true, now, null);
     },
     view(g, task, p) {
       const z = task.g;
       const living = g.livingMembers(task);
-      const sides = { Left: [], Right: [] };
+      const sides = { left: [], right: [] };
       for (const id of living) sides[z.side[id]].push(g.nm(id));
       return {
         side: z.side[p.id], sides, armed: !!z.armedAt, cueAt: z.shownCue[p.id] || null,
@@ -1201,7 +1199,6 @@ const GROUP = {
   // Spotters call out a flame's colour; their actors tap the matching one.
   stations: {
     limit: 90000,
-    help: 'You work in pairs. The spotter sees a flame and calls out its colour. Their partner taps the matching colour, three times in a row.',
     begin(g, task, now) {
       const z = task.g;
       const ids = shuffle(g.livingMembers(task));
@@ -1222,17 +1219,17 @@ const GROUP = {
       part.botAt = now + 2000 + rint(2500);
     },
     partOf(task, id) { return task.g.parts.find((x) => x.spotter === id || x.actors.includes(id)); },
-    who(g, part) { return `spotter ${g.nm(part.spotter)}, ${part.actors.length > 1 ? 'actors' : 'actor'} ${names(g, part.actors)}`; },
+    who(g, part) { return `watchman ${g.nm(part.spotter)}, ${part.actors.length > 1 ? 'keepers' : 'keeper'} ${names(g, part.actors)}`; },
     act(g, task, p, a, now) {
       const part = this.partOf(task, p.id);
       if (!part || part.done) fail('Your part is finished.');
-      if (part.spotter === p.id) fail('You are the spotter. Call out the colour.');
+      if (part.spotter === p.id) fail('You are the watchman. Call out the colour.');
       if (part.answers[p.id]) fail('You already answered this round.');
       if (!FLAMES.includes(a.flame)) fail('Pick a colour.');
       let flame = a.flame;
       if (g.corrupts(p, now)) { flame = otherThan(FLAMES, flame); g.event(now, 'note', `${p.name}'s tap was corrupted.`, false); }
       part.answers[p.id] = flame;
-      if (flame !== part.value) return g.finishCollab(task, false, now, `pair ${part.n} went wrong (${this.who(g, part)})`);
+      if (flame !== part.value) return g.finishCollab(task, false, now, `fire ${part.n} was lit wrong (${this.who(g, part)})`);
       if (part.actors.every((id) => part.answers[id])) {
         if (part.round >= STATION_ROUNDS) part.done = true; else this.round(g, part, now);
       }
@@ -1248,7 +1245,7 @@ const GROUP = {
     },
     tick(g, task, now) {
       for (const part of task.g.parts) {
-        if (!part.done && now > part.deadline + 500) return g.finishCollab(task, false, now, `pair ${part.n} was too slow (${this.who(g, part)})`);
+        if (!part.done && now > part.deadline + 500) return g.finishCollab(task, false, now, `fire ${part.n} was too slow (${this.who(g, part)})`);
       }
     },
     view(g, task, p) {
@@ -1276,7 +1273,6 @@ const GROUP = {
   // Everyone secretly gives some of their candles. The total must reach the target.
   tithe: {
     limit: 45000,
-    help: 'Each of you secretly holds some candles. Give as many as you like. Only the total is revealed, and it must reach the target.',
     begin(g, task, now) {
       const z = task.g;
       z.tokens = {}; z.given = {};
@@ -1305,7 +1301,7 @@ const GROUP = {
       const living = g.livingMembers(task);
       if (!living.every((id) => z.given[id] != null)) return;
       const total = Object.values(z.given).reduce((a, b) => a + b, 0);
-      g.finishCollab(task, total >= z.target, now, `${total} given of the ${z.target} needed`);
+      g.finishCollab(task, total >= z.target, now, `${total} candles given of the ${z.target} needed`);
     },
     view(g, task, p) {
       const z = task.g;

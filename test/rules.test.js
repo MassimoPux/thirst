@@ -271,7 +271,7 @@ test('describe the runes: correct picks succeed', () => {
   const z = task.g;
   const leader = g.get(z.leader);
   const describer = g.get(z.describers[0]);
-  assert.throws(() => play(g, describer, { move: 'submit' }), /Only the leader/);
+  assert.throws(() => play(g, describer, { move: 'submit' }), /Only the scribe/);
   assert.throws(() => play(g, leader, { move: 'submit' }), /first/);
   for (const id of z.describers) play(g, leader, { move: 'assign', who: id, rune: z.runes[id] });
   play(g, leader, { move: 'submit' });
@@ -326,7 +326,7 @@ test('hold the line: letting go early breaks your side, named', () => {
   play(g, early, { move: 'up' }, task.g.cueAt - 2000);
   const e = lastPub(g, 'fail');
   const side = task.g.side[early.id];
-  assert.ok(e.text.includes(`${side} side`) && e.text.includes(early.name));
+  assert.ok(e.text.includes(`${side} chain`) && e.text.includes(early.name));
   const other = members.find((p) => task.g.side[p.id] !== side);
   assert.ok(!e.text.includes(other.name));
 });
