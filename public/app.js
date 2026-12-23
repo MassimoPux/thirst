@@ -97,7 +97,12 @@ function connect() {
     setConn(true);
     handleNews(st, first);
     if (prev && prev.me.alive && !st.me.alive && st.phase === 'running') { buzz([400, 100, 400]); closeAll(); }
-    if (prev && prev.phase !== st.phase) { closeAll(); if (st.phase === 'running') buzz([200]); }
+    if (prev && prev.phase !== st.phase) {
+      closeAll();
+      if (st.phase === 'running') buzz([200]);
+      if (st.phase === 'over' && prev.phase === 'running') Sound.play(st.result && st.result.winner === 'vampires' ? 'vampiresWin' : 'humansWin');
+    }
+    Sound.setDoom(st.phase === 'running' && st.doomMax ? st.doom / st.doomMax : 0);
     render();
     if (S.taskOpen) renderTask();
     if (S.sheet) renderSheet();
@@ -132,12 +137,16 @@ function handleNews(st, first) {
   if (first || st.phase === 'lobby') { S.seenFeed = maxF; S.seenInbox = maxI; return; }
   for (const e of feed) {
     if (e.id <= S.seenFeed) continue;
-    if (e.kind === 'death') { toast('☠ ' + e.text, 'death'); buzz([300, 80, 300]); }
-    else if (e.kind === 'bell') { toast('🔔 ' + e.text, 'good'); buzz([120, 80, 120, 80, 120]); }
-    else if (e.kind === 'fail' || e.kind === 'expired') toast(e.text, 'error');
-    else if (e.kind === 'collab' || e.kind === 'collabdone') toast(e.text, 'info');
+    if (e.kind === 'death') { toast('☠ ' + e.text, 'death'); buzz([300, 80, 300]); Sound.play('death'); }
+    else if (e.kind === 'bell') { toast('🔔 ' + e.text, 'good'); buzz([120, 80, 120, 80, 120]); Sound.play('townBell'); }
+    else if (e.kind === 'fail') { toast(e.text, 'error'); Sound.play('fail'); }
+    else if (e.kind === 'expired') { toast(e.text, 'error'); Sound.play('expired'); }
+    else if (e.kind === 'collab') { toast(e.text, 'info'); Sound.play('groupCall'); }
+    else if (e.kind === 'collabdone') { toast(e.text, 'info'); Sound.play('groupDone'); }
+    else if (e.kind === 'start') Sound.play('nightFalls');
   }
   // Private messages: a plain pop-up that gives nothing away; the text is behind the role tap.
+  // They never make a sound, since anyone nearby could hear it.
   if (inbox.some((e) => e.id > S.seenInbox)) {
     if (S.showRole) render(); else toast('You have a private message. Tap your role to read it.', 'info');
     buzz([60]);
@@ -233,6 +242,7 @@ function viewLobby(st) {
     <div style="height:6px"></div>
     <button class="big" data-act="start">Start the night</button>
   </div>` : '<p class="center muted">Waiting for the host to start…</p>'}
+  <button class="ghost" data-act="mute">${Sound.isMuted() ? '🔇 Sound is off' : '🔊 Sound is on'}</button>
   <button class="ghost" data-act="leave">Leave game</button>`;
 }
 
@@ -309,7 +319,7 @@ function viewHome(st) {
   return `
   <div class="topbar">
     <div><div class="small muted">${esc(st.presetLabel)}</div><div class="who">${esc(me.name)}</div></div>
-    <div class="small muted" style="text-align:right">Night time<br><span class="mono" data-up="${st.startedAt}">${mmss(t - st.startedAt)}</span></div>
+    <div class="small muted" style="text-align:right"><button class="small ghost mute" data-act="mute" aria-label="Sound on or off">${Sound.isMuted() ? '🔇' : '🔊'}</button><br>Night <span class="mono" data-up="${st.startedAt}">${mmss(t - st.startedAt)}</span></div>
   </div>
   ${doomHtml(st)}
   ${alert}
@@ -504,6 +514,7 @@ async function submitScan(txt) {
   if (S.scanBusy || !String(txt).trim()) return;
   S.scanBusy = true;
   buzz([40]);
+  Sound.play('click');
   await closeScanner();
   const j = await act('scan', { code: txt });
   S.scanBusy = false;
@@ -641,6 +652,7 @@ const GROUP_UI = {
       for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) btn.addEventListener(ev, up);
       btn.addEventListener('contextmenu', (e) => e.preventDefault());
     }
+    if (g.armed && !S.holdUI.armed) Sound.play('chains');
     Object.assign(S.holdUI, { armed: g.armed, cueAt: g.cueAt, released: S.holdUI.released || g.iReleased });
     $('#syncside').innerHTML = `You hold the <b>${esc(g.side)}</b> chain. Left: ${esc(g.sides.left.join(', '))} · Right: ${esc(g.sides.right.join(', '))}`;
     $('#syncstatus').textContent = g.iReleased ? 'You let go. Waiting for the others…' : g.armed ? 'Everyone is holding. Wait for the bar…' : `${g.holding} of ${g.total} holding`;
@@ -726,6 +738,7 @@ async function submitSolo(answer) {
   if (!S.play) return;
   S.play.result = { ok: !!(j && j.reply && j.reply.ok) };
   buzz(S.play.result.ok ? [60] : [200, 60, 200]);
+  if (S.play.result.ok) Sound.play('success'); // a failure sounds for everyone via the news
   renderTask();
 }
 
@@ -785,6 +798,7 @@ const GAMES = {
       seq.push(n);
       b.classList.add('on');
       b.innerHTML = `<span class="lit-flame"></span>${n}`;
+      Sound.play('flick');
       if (n !== seq.length) return submitSolo({ seq, ms: performance.now() - start });
       if (seq.length === 9) submitSolo({ seq, ms: performance.now() - start });
     }));
@@ -807,7 +821,7 @@ const GAMES = {
       requestAnimationFrame(step);
     };
     requestAnimationFrame(step);
-    $('#stopbtn').addEventListener('pointerdown', (e) => { e.preventDefault(); submitSolo(pos); });
+    $('#stopbtn').addEventListener('pointerdown', (e) => { e.preventDefault(); Sound.play('splash'); submitSolo(pos); });
   },
   garlic(p) {
     const el = $('#task');
@@ -865,11 +879,12 @@ document.addEventListener('click', async (e) => {
     case 'leaveTask': await act('leaveTask'); return closeTask();
     case 'startSolo': return startSolo();
     case 'beginGroup': return act('beginGroup');
-    case 'groupPlay': buzz([30]); return groupAct({});
+    case 'groupPlay': buzz([30]); Sound.play('handbell', S.st.task?.game?.myNumber); return groupAct({});
     case 'descSel': S.descSel = b.dataset.id; return renderTask();
     case 'descRune': if (S.descSel) { const who = S.descSel; S.descSel = null; await groupAct({ move: 'assign', who, rune: b.dataset.rune }); } return;
     case 'descSubmit': return groupAct({ move: 'submit' });
-    case 'flame': buzz([30]); return groupAct({ flame: b.dataset.flame });
+    case 'flame': buzz([30]); Sound.play('whoosh'); return groupAct({ flame: b.dataset.flame });
+    case 'mute': Sound.setMuted(!Sound.isMuted()); return render();
     case 'titheN': S.titheN = Number(b.dataset.n); return renderTask();
     case 'titheGive': return groupAct({ amount: S.titheN });
     case 'bell': return act('bell');

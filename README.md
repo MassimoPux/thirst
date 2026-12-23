@@ -8,6 +8,19 @@ One player starts as a vampire. Their thirst never stops rising, and the higher 
 
 Candlelit parchment cards with red cross-stitch bands like an embroidered rushnyk, icon gold for anything you press, oxblood for danger, a skyline of onion domes under a crescent moon, and Ruslan Display / Old Standard TT lettering.
 
+## Sound
+
+All sounds are synthesised in the browser with Web Audio (`public/sound.js`), so there are no audio files. Every sound is public, because anyone near a phone can hear it: secret events (thirst rising, being bitten or leeched, the leech hold) only vibrate.
+
+- Night falls: a low bell and a wolf's howl
+- Town bell: three slow tolls · a group task appears: one distant toll · a group task succeeds: a handbell flourish
+- A death: a struck, dissonant low chord · a failed task: a dull thud · a task left undone: a quieter one
+- Your own sounds: a chime on success, handbells in Toll the Bells, chains tightening in Bar the Gate, fires in Signal Fires, flames in Light the Icon Lamps, water at the holy well
+- Once the doom meter passes 70%, a quiet heartbeat starts, quickening towards the end
+- The end: a dawn chord if the humans win, a low dissonant one if the vampires win
+
+Mute from the speaker button on the home screen or in the lobby (remembered per phone). On iPhone the ring/silent switch can also silence it.
+
 ## Running it
 
 ```

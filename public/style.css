@@ -231,3 +231,5 @@ label { display: block; font: 700 12px var(--head); letter-spacing: .1em; text-t
 .conn.ok { background: #5fae6f; }
 .conn.bad { background: var(--blood-hi); }
 .reconnect { position: fixed; left: 0; right: 0; bottom: 0; background: var(--gold); color: var(--ink); text-align: center; padding: 10px; font-weight: 700; z-index: 95; }
+
+button.mute { padding: 4px 9px; font-size: 16px; margin-bottom: 4px; }
