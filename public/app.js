@@ -102,6 +102,7 @@ function connect() {
       if (st.phase === 'running') buzz([200]);
       if (st.phase === 'over' && prev.phase === 'running') Sound.play(st.result && st.result.winner === 'vampires' ? 'vampiresWin' : 'humansWin');
     }
+    Sound.setActive(st.phase !== 'lobby');
     Sound.setDoom(st.phase === 'running' && st.doomMax ? st.doom / st.doomMax : 0);
     render();
     if (S.taskOpen) renderTask();
@@ -873,14 +874,14 @@ document.addEventListener('click', async (e) => {
       } catch (err) { toast(err.message, 'error'); }
       return;
     }
-    case 'leave': saveSess(null); closeAll(); return connect();
+    case 'leave': saveSess(null); closeAll(); Sound.setActive(false); return connect();
     case 'kick': return act('kick', { id: b.dataset.id });
     case 'addBot': return act('addBot');
     case 'start': return act('start');
     case 'lobby': return act('lobby');
     case 'cards': return openCards();
     case 'print': return window.print();
-    case 'briefed': return act('briefed');
+    case 'briefed': Sound.play('nightFalls'); return act('briefed'); // the first tap of the night turns sound on
     case 'toggleRole': S.showRole = !S.showRole; return render();
     case 'scan': return openScanner();
     case 'closeScan': return closeScanner();
@@ -929,3 +930,6 @@ setInterval(() => { if (S.sess && !document.hidden) fetch('/healthz', { cache: '
 
 S.sess = loadSess();
 connect();
+
+// Same as False Colours: opens instantly from the home screen, even while a sleeping free server wakes.
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});

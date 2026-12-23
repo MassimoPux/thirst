@@ -9,10 +9,17 @@ const Sound = (() => {
   let master = null;
   let noiseBuf = null;
   let muted = false;
+  // Audio only runs during a game. On iPhone home-screen web apps, starting audio
+  // on the same tap as a text field can stop the keyboard from opening, and the
+  // only text fields are on the start screen and in the lobby.
+  let active = false;
   try { muted = localStorage.getItem('thirst-muted') === '1'; } catch {}
 
-  // Browsers only allow audio after a tap, so this runs on the first touch.
-  function unlock() {
+  // Browsers only allow audio after a tap, so this runs on a button tap during a game.
+  function unlock(e) {
+    if (!active) return;
+    const tag = e && e.target && e.target.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
     if (!ctx) {
       const AC = window.AudioContext || window.webkitAudioContext;
       if (!AC) return;
@@ -28,7 +35,18 @@ const Sound = (() => {
     }
     if (ctx.state === 'suspended') ctx.resume();
   }
-  ['pointerdown', 'keydown', 'touchend'].forEach((ev) => document.addEventListener(ev, unlock, { capture: true, passive: true }));
+  document.addEventListener('click', unlock, { capture: true, passive: true });
+
+  // Turn audio on when the night begins and fully off again back in the lobby.
+  function setActive(on) {
+    if (on === active) return;
+    active = on;
+    if (!on && ctx) {
+      clearTimeout(beatTimer); beatTimer = null;
+      try { ctx.close(); } catch {}
+      ctx = null; master = null;
+    }
+  }
 
   const ready = () => ctx && !muted && ctx.state === 'running';
   const T = () => ctx.currentTime;
@@ -163,8 +181,8 @@ const Sound = (() => {
     muted = m;
     try { localStorage.setItem('thirst-muted', m ? '1' : '0'); } catch {}
     if (master) master.gain.value = m ? 0 : 0.8;
-    if (!m) { unlock(); setTimeout(() => play('success'), 50); }
+    if (!m && active) { unlock(); setTimeout(() => play('success'), 50); }
   }
 
-  return { play, setDoom, setMuted, isMuted: () => muted, unlock };
+  return { play, setDoom, setMuted, setActive, isMuted: () => muted, unlock };
 })();
