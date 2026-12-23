@@ -171,7 +171,19 @@ function closeAll() {
 
 // ---------- main rendering ----------
 
+// While someone is typing in a text field, don't redraw: on iPhone a redraw
+// closes the keyboard. The redraw happens as soon as they leave the field.
+function typing() {
+  const el = document.activeElement;
+  return !!el && el.tagName === 'INPUT' && el.type !== 'checkbox' && $('#app').contains(el);
+}
+document.addEventListener('focusout', () => {
+  setTimeout(() => { if (S.pendingRender && !typing()) { S.pendingRender = false; render(); } }, 0);
+});
+
 function render() {
+  if (typing() && S.st && S.st.phase === 'lobby') { S.pendingRender = true; return; }
+  S.pendingRender = false;
   const app = $('#app');
   const focus = document.activeElement && document.activeElement.id && app.contains(document.activeElement)
     ? { id: document.activeElement.id, value: document.activeElement.value, pos: document.activeElement.selectionStart } : null;
