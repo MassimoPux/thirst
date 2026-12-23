@@ -1,7 +1,7 @@
 'use strict';
 // Rules checks for Thirst. Run: node test/rules.test.js
 const assert = require('assert');
-const { Game, GameError, PRESETS, SITE_CODES, QR_PREFIX } = require('../game');
+const { Game, GameError, PRESETS, SITE_CODES, QR_PREFIX, GROUP, FLAMES } = require('../game');
 
 let passed = 0;
 function test(name, fn) {
@@ -211,17 +211,26 @@ test('solo tasks spawn faster with more players', () => {
   assert.ok(b < a);
 });
 
+// Puts a group task of one type at a free site and gathers the players into it.
+function group(g, type, players, now = T0) {
+  for (const t of [...g.tasks.values()]) g.tasks.delete(t.id);
+  g.forceGroup = type;
+  const task = g.spawnCollab(now);
+  for (const p of players) g.openSite(p, task.site, now);
+  if (!task.begunAt) g.beginGroup(task, now);
+  return task;
+}
+const play = (g, p, data, now = T0 + 1000) => g.groupAction(p, data, now);
+const lastPub = (g, kind) => g.events.filter((x) => x.pub && x.kind === kind).pop();
+
 test('silent ordering: success gives a stake to a human, never a vampire', () => {
   for (let k = 0; k < 20; k++) {
     const { g, vamp, humans } = setup(7);
-    for (const t of [...g.tasks.values()]) g.tasks.delete(t.id);
-    const task = g.spawnCollab(T0);
-    const group = [vamp, humans[0], humans[1], humans[2]];
-    for (const p of group) g.openSite(p, task.site, T0);
+    const members = [vamp, humans[0], humans[1], humans[2]];
+    const task = group(g, 'ordering', members);
     assert.ok(task.begunAt, 'begins automatically at 4');
-    vamp.thirst = 0;
-    const order = [...group].sort((x, y) => task.numbers[x.id] - task.numbers[y.id]);
-    for (const p of order) g.playOrdering(p, T0 + 1000);
+    const order = [...members].sort((x, y) => task.g.numbers[x.id] - task.g.numbers[y.id]);
+    for (const p of order) play(g, p, {});
     assert.strictEqual(g.tasks.has(task.id), false);
     assert.strictEqual(vamp.stakes, 0);
     assert.strictEqual(humans.slice(0, 3).reduce((s, h) => s + h.stakes, 0), 1);
@@ -230,18 +239,170 @@ test('silent ordering: success gives a stake to a human, never a vampire', () =>
 
 test('silent ordering: two mistakes fail it, name the pair and add 3 doom', () => {
   const { g, humans } = setup(7);
-  for (const t of [...g.tasks.values()]) g.tasks.delete(t.id);
-  const task = g.spawnCollab(T0);
-  const group = humans.slice(0, 4);
-  for (const p of group) g.openSite(p, task.site, T0);
-  const order = [...group].sort((x, y) => task.numbers[x.id] - task.numbers[y.id]);
-  g.playOrdering(order[1], T0 + 100); // skips order[0]: one life used
+  const members = humans.slice(0, 4);
+  const task = group(g, 'ordering', members);
+  const order = [...members].sort((x, y) => task.g.numbers[x.id] - task.g.numbers[y.id]);
+  play(g, order[1], {}); // skips order[0]: one life used
   assert.ok(g.tasks.has(task.id));
-  g.playOrdering(order[3], T0 + 200); // skips order[2]: fails
+  play(g, order[3], {}); // skips order[2]: fails
   assert.ok(!g.tasks.has(task.id));
   assert.strictEqual(g.doom, 3);
-  const e = g.events.filter((x) => x.pub && x.kind === 'fail').pop();
+  const e = lastPub(g, 'fail');
   assert.ok(e.text.includes(order[1].name) && e.text.includes(order[0].name));
+});
+
+test('every group type turns up, never the same twice in a row', () => {
+  const { g } = setup(7);
+  const seen = new Set();
+  let last = null;
+  for (let i = 0; i < 60; i++) {
+    for (const t of [...g.tasks.values()]) g.tasks.delete(t.id);
+    const t = g.spawnCollab(T0);
+    assert.notStrictEqual(t.type, last);
+    last = t.type;
+    seen.add(t.type);
+  }
+  assert.strictEqual(seen.size, 5);
+});
+
+test('describe the runes: correct picks succeed', () => {
+  const { g, humans } = setup(7);
+  const task = group(g, 'describe', humans.slice(0, 3));
+  const z = task.g;
+  const leader = g.get(z.leader);
+  const describer = g.get(z.describers[0]);
+  assert.throws(() => play(g, describer, { move: 'submit' }), /Only the leader/);
+  assert.throws(() => play(g, leader, { move: 'submit' }), /first/);
+  for (const id of z.describers) play(g, leader, { move: 'assign', who: id, rune: z.runes[id] });
+  play(g, leader, { move: 'submit' });
+  assert.ok(!g.tasks.has(task.id));
+  assert.strictEqual(lastPub(g, 'collabdone').kind, 'collabdone');
+});
+
+test('describe the runes: a wrong pick names the describer and the leader', () => {
+  const { g, humans } = setup(7);
+  const task = group(g, 'describe', humans.slice(0, 4));
+  const z = task.g;
+  const leader = g.get(z.leader);
+  const [bad, ...rest] = z.describers;
+  play(g, leader, { move: 'assign', who: bad, rune: z.grid.find((r) => r !== z.runes[bad]) });
+  for (const id of rest) play(g, leader, { move: 'assign', who: id, rune: z.runes[id] });
+  play(g, leader, { move: 'submit' });
+  const e = lastPub(g, 'fail');
+  assert.ok(e.text.includes(g.nm(bad)) && e.text.includes(leader.name));
+  for (const id of rest) assert.ok(!e.text.includes(g.nm(id)));
+  assert.strictEqual(g.doom, 3);
+});
+
+test('describe the runes: the leader sees the grid, describers only see their rune', () => {
+  const { g, humans } = setup(7);
+  const task = group(g, 'describe', humans.slice(0, 3));
+  const lv = GROUP.describe.view(g, task, g.get(task.g.leader));
+  const dv = GROUP.describe.view(g, task, g.get(task.g.describers[0]));
+  assert.strictEqual(lv.grid.length, 12);
+  assert.ok(dv.myRune && !dv.grid);
+});
+
+test('hold the line: everyone in sync succeeds', () => {
+  const { g, humans } = setup(7);
+  const members = humans.slice(0, 4);
+  const task = group(g, 'hold', members);
+  play(g, members[0], { move: 'down' });
+  play(g, members[0], { move: 'up' }); // before everyone holds: no penalty
+  for (const p of members) play(g, p, { move: 'down' });
+  const cue = task.g.cueAt;
+  assert.ok(cue);
+  for (const p of members) play(g, p, { move: 'up' }, cue + 300);
+  assert.ok(!g.tasks.has(task.id));
+  assert.strictEqual(g.doom, 0);
+});
+
+test('hold the line: letting go early breaks your side, named', () => {
+  const { g, humans } = setup(7);
+  const members = humans.slice(0, 4);
+  const task = group(g, 'hold', members);
+  for (const p of members) play(g, p, { move: 'down' });
+  const early = members[2];
+  play(g, early, { move: 'up' }, task.g.cueAt - 2000);
+  const e = lastPub(g, 'fail');
+  const side = task.g.side[early.id];
+  assert.ok(e.text.includes(`${side} side`) && e.text.includes(early.name));
+  const other = members.find((p) => task.g.side[p.id] !== side);
+  assert.ok(!e.text.includes(other.name));
+});
+
+test('hold the line: nobody letting go in time breaks it', () => {
+  const { g, humans } = setup(7);
+  const members = humans.slice(0, 3);
+  const task = group(g, 'hold', members);
+  for (const p of members) play(g, p, { move: 'down' });
+  g.nextSoloAt = Infinity; g.nextCollabAt = Infinity; g.nextLeechAt = Infinity;
+  g.tick(task.g.cueAt + 2500);
+  assert.ok(!g.tasks.has(task.id));
+  assert.strictEqual(g.doom, 3);
+});
+
+test('call the flames: pairs of 2, or one spotter and two actors with 3', () => {
+  const { g, humans } = setup(7);
+  const t4 = group(g, 'stations', humans.slice(0, 4));
+  assert.strictEqual(t4.g.parts.length, 2);
+  assert.ok(t4.g.parts.every((p) => p.actors.length === 1));
+  const t3 = group(g, 'stations', humans.slice(0, 3));
+  assert.strictEqual(t3.g.parts.length, 1);
+  assert.strictEqual(t3.g.parts[0].actors.length, 2);
+});
+
+test('call the flames: three right answers per pair succeeds; a wrong one names the pair', () => {
+  const { g, humans } = setup(7);
+  const task = group(g, 'stations', humans.slice(0, 4));
+  for (let r = 0; r < 3; r++) {
+    for (const part of task.g.parts) play(g, g.get(part.actors[0]), { flame: part.value });
+  }
+  assert.ok(!g.tasks.has(task.id));
+  assert.strictEqual(g.doom, 0);
+
+  const t2 = group(g, 'stations', humans.slice(0, 4));
+  const [p1, p2] = t2.g.parts;
+  play(g, g.get(p1.actors[0]), { flame: FLAMES.find((f) => f !== p1.value) });
+  const e = lastPub(g, 'fail');
+  assert.ok(e.text.includes(g.nm(p1.spotter)) && e.text.includes(g.nm(p1.actors[0])));
+  assert.ok(!e.text.includes(g.nm(p2.spotter)));
+  assert.throws(() => play(g, g.get(p2.spotter), { flame: 'red' }));
+});
+
+test('call the flames: a slow pair fails it', () => {
+  const { g, humans } = setup(7);
+  const task = group(g, 'stations', humans.slice(0, 3));
+  g.nextSoloAt = Infinity; g.nextCollabAt = Infinity; g.nextLeechAt = Infinity;
+  g.tick(task.g.parts[0].deadline + 1000);
+  assert.ok(!g.tasks.has(task.id));
+  assert.ok(lastPub(g, 'fail').text.includes('too slow'));
+});
+
+test('the tithe: only the total counts', () => {
+  const { g, humans } = setup(7);
+  const members = humans.slice(0, 4);
+  const task = group(g, 'tithe', members);
+  const z = task.g;
+  assert.throws(() => play(g, members[0], { amount: z.tokens[members[0].id] + 1 }));
+  for (const p of members) play(g, p, { amount: z.tokens[p.id] });
+  assert.ok(!g.tasks.has(task.id));
+  assert.strictEqual(g.doom, 0);
+
+  const t2 = group(g, 'tithe', members);
+  for (const p of members) play(g, p, { amount: p === members[0] ? 0 : Math.floor(t2.g.tokens[p.id] / 2) });
+  const e = lastPub(g, 'fail');
+  assert.ok(e.text.includes('needed'));
+  assert.ok(!members.some((p) => e.text.includes(p.name)), 'nobody is named');
+});
+
+test('a member dying mid-task does not break the group', () => {
+  const { g, humans, hunter } = setup(8);
+  const members = humans.slice(0, 3).concat(hunter);
+  const task = group(g, 'tithe', members);
+  for (const p of members.slice(0, 3)) play(g, p, { amount: task.g.tokens[p.id] });
+  g.kill(hunter, T0 + 2000, 'test');
+  assert.ok(!g.tasks.has(task.id), 'finishes once the living have given');
 });
 
 test('group task that never gathers expires with 3 doom', () => {

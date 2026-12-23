@@ -47,7 +47,6 @@ const FIXED = {
   holdTolerance: 600,       // network allowance on press-and-holds
   doomSolo: 1, doomCollab: 3,
   collabMin: 3, collabMax: 4,
-  orderingLimit: 60000,     // time to finish silent ordering once begun
   priestCooldownFactor: 2,  // Priest waits this many bite windows between blessings
   bellCooldown: 30000,
   garlicShare: 0.25,        // share of solo tasks that use garlic
@@ -59,6 +58,7 @@ const SOLO_TYPES = ['runes', 'candles', 'lamps', 'well'];
 const TASK_NAMES = {
   runes: 'Remember the runes', candles: 'Count the candles', lamps: 'Light the lamps',
   well: 'Draw from the well', garlic: 'Hang the garlic', ordering: 'Silent ordering',
+  describe: 'Describe the runes', hold: 'Hold the line', stations: 'Call the flames', tithe: 'The tithe',
 };
 const RUNES = ['ᚠ', 'ᚢ', 'ᚦ', 'ᚨ', 'ᚱ', 'ᚲ', 'ᚷ', 'ᚹ', 'ᚺ', 'ᚾ'];
 const ITEMS = ['onion', 'rose', 'bone', 'candle', 'coin', 'key', 'apple', 'feather'];
@@ -161,6 +161,7 @@ class Game {
       leechedUntil: 0, coldUntil: 0,
       priestReadyAt: 0, bellAt: 0,
       taskId: null, taskRole: null, // 'doer' | 'watcher' | 'member'
+      lastResult: null,                // last group task this player was in
       completed: 0, failed: 0,
       tempSeed: rand() * 1000, botNextAt: 0,
     });
@@ -310,10 +311,13 @@ class Game {
     const free = this.freeSites().filter((n) => n !== this.townSquare);
     const pool = free.length ? free : this.freeSites();
     if (!pool.length) return null;
+    const types = GROUP_TYPES.filter((t) => t !== this.lastGroupType);
+    const type = this.forceGroup || pick(types);
+    this.lastGroupType = type;
     const task = {
-      id: this.nextTaskId++, site: pick(pool), kind: 'collab', type: 'ordering', garlic: false,
+      id: this.nextTaskId++, site: pick(pool), kind: 'collab', type, garlic: false,
       createdAt: now, expiresAt: now + this.t('collabTimeout'),
-      members: [], begunAt: null, numbers: {}, shown: {}, played: [], lives: 1, mistakes: [],
+      members: [], begunAt: null, endsAt: null, g: null,
     };
     this.tasks.set(task.id, task);
     this.event(now, 'collab', `A group task has appeared at ${this.label(task.site)}. It needs ${FIXED.collabMin}–${FIXED.collabMax} people.`, true);
@@ -428,7 +432,7 @@ class Game {
         task.members.push(p.id);
       }
       p.taskId = task.id; p.taskRole = 'member';
-      if (task.members.length >= FIXED.collabMax) this.beginOrdering(task, now);
+      if (task.members.length >= FIXED.collabMax) this.beginGroup(task, now);
     }
     return { site: n, name: this.label(n), taskId: task.id };
   }
@@ -483,58 +487,49 @@ class Game {
     return task;
   }
 
-  // ---------- silent ordering (group task) ----------
+  // ---------- group tasks ----------
+  //
+  // All group tasks share joining, the time limit, the stake reward and doom.
+  // Each type adds its own setup (GROUP[type].begin), actions (act), view and
+  // bot behaviour. A failure always says which players or pairing it came from,
+  // without saying why.
 
-  beginOrdering(task, now) {
+  beginGroup(task, now) {
     if (task.begunAt) return;
     if (task.members.length < FIXED.collabMin) fail(`This needs at least ${FIXED.collabMin} people.`);
     task.begunAt = now;
-    task.endsAt = now + FIXED.orderingLimit;
-    const nums = shuffle([...Array(100).keys()].map((i) => i + 1)).slice(0, task.members.length);
-    task.members.forEach((id, i) => {
-      task.numbers[id] = nums[i];
-      let shown = nums[i];
-      const q = this.get(id);
-      if (q && q.team === 'vampires') {
-        this.updateThirst(q, now);
-        if (rand() < CORRUPT[stageOf(q.thirst)]) {
-          shown = clamp(shown + (rand() < 0.5 ? -1 : 1) * (6 + rint(12)), 1, 100);
-          this.event(now, 'note', `${q.name}'s number was corrupted (${nums[i]} shown as ${shown}).`, false);
-        }
-      }
-      task.shown[id] = shown;
-    });
-    task.lives = 1;
+    task.endsAt = now + GROUP[task.type].limit;
+    task.g = {};
+    GROUP[task.type].begin(this, task, now);
   }
 
-  playOrdering(p, now) {
+  groupAction(p, a, now) {
     this.requireLiving(p);
     const task = this.myTask(p, 'member');
     if (!task.begunAt) fail('The task hasn\'t begun yet.');
-    if (task.played.includes(p.id)) fail('You already played.');
     if (p.leech && p.leech.holdStart) fail('Your hands won\'t move.');
-    const mine = task.numbers[p.id];
-    const skipped = task.members.filter((id) => !task.played.includes(id) && id !== p.id && task.numbers[id] < mine);
-    task.played.push(p.id);
-    if (skipped.length) {
-      for (const id of skipped) {
-        task.mistakes.push([p.id, id]);
-        task.played.push(id);
-      }
-      task.lives -= 1;
-      if (task.lives < 0) return this.finishCollab(task, false, now);
-    }
-    if (task.played.length >= task.members.length) return this.finishCollab(task, true, now);
+    GROUP[task.type].act(this, task, p, a || {}, now);
   }
 
-  finishCollab(task, ok, now, why = null) {
+  // A corrupted input for a vampire at their current thirst stage?
+  corrupts(q, now) {
+    if (!q || q.team !== 'vampires') return false;
+    this.updateThirst(q, now);
+    return rand() < CORRUPT[stageOf(q.thirst)];
+  }
+
+  livingMembers(task) { return task.members.filter((id) => this.get(id)?.alive); }
+  nm(id) { return this.get(id)?.name || '?'; }
+
+  finishCollab(task, ok, now, detail = null) {
+    if (!this.tasks.has(task.id)) return;
     this.tasks.delete(task.id);
     const where = this.label(task.site);
-    const names = (ids) => ids.map((id) => this.get(id)?.name || '?');
-    const pairs = task.mistakes.map(([a, b]) => `${names([a])} and ${names([b])}`);
     for (const id of task.members) {
       const q = this.get(id);
-      if (q && q.taskId === task.id) { q.taskId = null; q.taskRole = null; }
+      if (!q) continue;
+      if (q.taskId === task.id) { q.taskId = null; q.taskRole = null; }
+      q.lastResult = { taskId: task.id, ok, text: detail, at: now };
     }
     if (ok) {
       const pool = task.members.map((id) => this.get(id)).filter((q) => q && q.alive && q.team === 'humans');
@@ -543,15 +538,14 @@ class Game {
       let r = rand() * total;
       for (const q of pool) { r -= q.bitten ? 0.5 : 1; if (r <= 0) { winner = q; break; } }
       if (!winner && pool.length) winner = pool[pool.length - 1];
-      this.event(now, 'collabdone', `The group at ${where} completed their task${pairs.length ? ` (out of order once: ${pairs.join('; ')})` : ''}. A stake has been forged for one of them.`, true);
+      this.event(now, 'collabdone', `The group at ${where} completed ${TASK_NAMES[task.type]}${detail ? ` (${detail})` : ''}. A stake has been forged for one of them.`, true);
       if (winner) {
         winner.stakes++;
         this.tell(now, winner.id, `You were given a stake from the group task at ${where}. Keep it quiet.`, 'stake');
       }
     } else {
       this.addDoom(FIXED.doomCollab, now);
-      const detail = why || (pairs.length ? `out of order: ${pairs.join('; ')}` : 'failed');
-      this.event(now, 'fail', `The group at ${where} failed their task (${detail}).`, true);
+      this.event(now, 'fail', `The group at ${where} failed ${TASK_NAMES[task.type]} (${detail || 'failed'}).`, true);
     }
   }
 
@@ -672,8 +666,9 @@ class Game {
     q.leech = null;
     if (q.taskId) {
       const task = this.tasks.get(q.taskId);
-      if (task && task.kind === 'collab' && task.begunAt && !task.played.includes(q.id)) task.played.push(q.id);
-      this.leaveTask(q, now, { silent: true });
+      const keep = task && task.kind === 'collab' && task.begunAt;
+      if (keep) { q.taskId = null; q.taskRole = null; GROUP[task.type].lost?.(this, task, q, now); }
+      else this.leaveTask(q, now, { silent: true });
     }
   }
 
@@ -745,6 +740,8 @@ class Game {
           this.event(now, 'expired', `The task at ${where} was left undone.`, true);
           changed = true;
         }
+      } else if (task.begunAt && GROUP[task.type].tick && (GROUP[task.type].tick(this, task, now), !this.tasks.has(task.id))) {
+        changed = true; // the task's own clock ended it (a missed cue, a slow pair)
       } else if (task.begunAt && now >= task.endsAt) {
         this.finishCollab(task, false, now, 'ran out of time'); changed = true;
       } else if (!task.begunAt && now >= task.expiresAt) {
@@ -777,8 +774,9 @@ class Game {
     for (const b of this.living().filter((q) => q.bot)) {
       // Group tasks: bots play roughly in order.
       const task = b.taskId && this.tasks.get(b.taskId);
-      if (task && task.kind === 'collab' && task.begunAt && !task.played.includes(b.id)) {
-        if (now >= task.begunAt + task.shown[b.id] * 350 + 1500) { this.playOrdering(b, now); changed = true; }
+      if (task && task.kind === 'collab' && task.begunAt) {
+        try { if (GROUP[task.type].bot(this, task, b, now)) changed = true; } catch (e) { if (!(e instanceof GameError)) throw e; }
+        if (this.phase !== 'running') return true;
         continue;
       }
       if (b.leech && rand() < 0.15) {
@@ -842,6 +840,18 @@ class Game {
         this.requireLiving(p);
         return { broadcast: true, reply: this.openSite(p, Number(a.site), now) };
       }
+      case 'debugGroup': {
+        if (!this.debug || !host) fail('Debug mode only.');
+        if (this.phase !== 'running') fail('The game is not running.');
+        if (!GROUP[a.groupType]) fail('Unknown group task.');
+        this.forceGroup = a.groupType;
+        const t = this.spawnCollab(now);
+        this.forceGroup = null;
+        if (!t) fail('No free site.');
+        // Pre-fill with two bots so the host can test it alone.
+        for (const b of shuffle(this.living().filter((q) => q.bot && !q.taskId)).slice(0, 2)) t.members.push(b.id), (b.taskId = t.id), (b.taskRole = 'member');
+        return { broadcast: true };
+      }
       case 'leaveTask': {
         const task = p.taskId && this.tasks.get(p.taskId);
         if (task && p.taskRole === 'member' && task.begunAt) fail('The group is counting on you.');
@@ -851,9 +861,9 @@ class Game {
       case 'submitSolo': return { broadcast: true, reply: this.submitSolo(p, a.answer, now) };
       case 'beginGroup': {
         this.requireLiving(p);
-        this.beginOrdering(this.myTask(p, 'member'), now); return { broadcast: true };
+        this.beginGroup(this.myTask(p, 'member'), now); return { broadcast: true };
       }
-      case 'playGroup': this.playOrdering(p, now); return { broadcast: true };
+      case 'group': this.groupAction(p, a.data, now); return { broadcast: true };
       case 'leechStart': this.leechStart(p, a.target, now); return { broadcast: 'private' };
       case 'leechCancel': this.leechCancel(p); return { broadcast: 'private' };
       case 'leechEnd': this.leechEnd(p, now); return { broadcast: true };
@@ -888,9 +898,7 @@ class Game {
     return {
       ...base, members: names(t.members), min: FIXED.collabMin, max: FIXED.collabMax,
       begunAt: t.begunAt, endsAt: t.endsAt || null,
-      myNumber: t.begunAt ? t.shown[p.id] : null,
-      played: names(t.played), iPlayed: t.played.includes(p.id), lives: t.lives,
-      mistakes: t.mistakes.map(([a, b]) => `${this.get(a)?.name} and ${this.get(b)?.name}`),
+      game: t.begunAt ? GROUP[t.type].view(this, t, p) : null,
     };
   }
 
@@ -967,6 +975,7 @@ class Game {
     if (p.role === 'priest' && p.team === 'humans') me.priestReadyAt = p.priestReadyAt;
     const out = {
       ...common, me, task: this.myTaskView(p),
+      lastResult: p.lastResult && now - p.lastResult.at < 60000 ? p.lastResult : null,
       inbox: this.events.filter((e) => e.to && e.to.includes(p.id)).slice(-30),
     };
     if (this.debug && isHost) out.events = this.events.slice(-200);
@@ -985,4 +994,332 @@ class Game {
   }
 }
 
-module.exports = { Game, GameError, PRESETS, FIXED, SITE_CODES, QR_PREFIX, stageOf, CORRUPT };
+
+// ---------- group task types ----------
+
+const GROUP_RUNES = ['ᚠ', 'ᚢ', 'ᚦ', 'ᚨ', 'ᚱ', 'ᚲ', 'ᚷ', 'ᚹ', 'ᚺ', 'ᚾ', 'ᛁ', 'ᛃ', 'ᛇ', 'ᛈ', 'ᛉ', 'ᛊ', 'ᛏ', 'ᛒ', 'ᛖ', 'ᛗ', 'ᛚ', 'ᛜ', 'ᛞ', 'ᛟ'];
+const FLAMES = ['red', 'blue', 'green', 'white', 'gold', 'violet'];
+const HOLD_WINDOW = 1500; // release this soon after the cue to stay in sync
+const STATION_ROUNDS = 3;
+const STATION_ROUND_MS = 8000;
+const otherThan = (list, v) => pick(list.filter((x) => x !== v));
+const names = (g, ids) => ids.map((id) => g.nm(id)).join(', ');
+
+const GROUP = {
+  // Everyone gets a secret number and taps in ascending order without talking.
+  ordering: {
+    limit: 60000,
+    help: 'Everyone gets a secret number. Without talking, each of you taps Play when you think yours is the lowest left.',
+    begin(g, task, now) {
+      const z = task.g;
+      z.numbers = {}; z.shown = {}; z.played = []; z.lives = 1; z.mistakes = [];
+      const nums = shuffle([...Array(100).keys()].map((i) => i + 1)).slice(0, task.members.length);
+      task.members.forEach((id, i) => {
+        z.numbers[id] = nums[i];
+        let shown = nums[i];
+        if (g.corrupts(g.get(id), now)) {
+          shown = clamp(shown + (rand() < 0.5 ? -1 : 1) * (6 + rint(12)), 1, 100);
+          g.event(now, 'note', `${g.nm(id)}'s number was corrupted (${nums[i]} shown as ${shown}).`, false);
+        }
+        z.shown[id] = shown;
+      });
+    },
+    act(g, task, p, a, now) {
+      const z = task.g;
+      if (z.played.includes(p.id)) fail('You already played.');
+      const mine = z.numbers[p.id];
+      const skipped = task.members.filter((id) => !z.played.includes(id) && id !== p.id && z.numbers[id] < mine);
+      z.played.push(p.id);
+      if (skipped.length) {
+        for (const id of skipped) { z.mistakes.push([p.id, id]); z.played.push(id); }
+        z.lives -= 1;
+      }
+      this.check(g, task, now);
+    },
+    lost(g, task, q, now) { if (!task.g.played.includes(q.id)) task.g.played.push(q.id); this.check(g, task, now); },
+    check(g, task, now) {
+      const z = task.g;
+      const pairs = z.mistakes.map(([a, b]) => `${g.nm(a)} played before ${g.nm(b)}`).join('; ');
+      if (z.lives < 0) return g.finishCollab(task, false, now, `out of order: ${pairs}`);
+      if (z.played.length >= task.members.length) g.finishCollab(task, true, now, pairs ? `out of order once: ${pairs}` : null);
+    },
+    view(g, task, p) {
+      const z = task.g;
+      return { myNumber: z.shown[p.id], played: z.played.map((id) => g.nm(id)), iPlayed: z.played.includes(p.id), lives: z.lives, mistakes: z.mistakes.map(([a, b]) => `${g.nm(a)} before ${g.nm(b)}`) };
+    },
+    bot(g, task, b, now) {
+      const z = task.g;
+      if (!z.played.includes(b.id) && now >= task.begunAt + z.shown[b.id] * 350 + 1500) { this.act(g, task, b, {}, now); return true; }
+    },
+  },
+
+  // One leader sees a grid of runes. Everyone else describes their rune aloud.
+  describe: {
+    limit: 75000,
+    help: 'One of you is the leader and sees a grid of runes. Everyone else describes their own rune out loud, and the leader picks each one.',
+    begin(g, task, now) {
+      const z = task.g;
+      const living = g.livingMembers(task);
+      z.leader = pick(living);
+      z.describers = living.filter((id) => id !== z.leader);
+      z.grid = shuffle([...GROUP_RUNES]).slice(0, 12);
+      z.runes = {}; z.shown = {}; z.picks = {};
+      z.describers.forEach((id, i) => {
+        // Now and then two describers share a rune, so mismatched descriptions stand out.
+        z.runes[id] = i > 0 && rand() < 0.3 ? z.runes[z.describers[0]] : pick(z.grid.filter((r) => !Object.values(z.runes).includes(r)));
+        z.shown[id] = z.runes[id];
+        if (g.corrupts(g.get(id), now)) {
+          z.shown[id] = otherThan(z.grid, z.runes[id]);
+          g.event(now, 'note', `${g.nm(id)}'s rune was corrupted.`, false);
+        }
+      });
+    },
+    act(g, task, p, a, now) {
+      const z = task.g;
+      if (p.id !== z.leader) fail('Only the leader picks. Describe your rune out loud.');
+      if (a.move === 'assign') {
+        if (!z.describers.includes(a.who)) fail('Pick one of the describers.');
+        if (!z.grid.includes(a.rune)) fail('Pick a rune from the grid.');
+        z.picks[a.who] = a.rune;
+        return;
+      }
+      if (a.move === 'submit') {
+        const left = z.describers.filter((id) => !z.picks[id]);
+        if (left.length) fail(`Pick a rune for ${names(g, left)} first.`);
+        this.check(g, task, now, true);
+      }
+    },
+    lost(g, task, q, now) {
+      const z = task.g;
+      if (q.id === z.leader) return g.finishCollab(task, false, now, `the leader, ${q.name}, was lost`);
+      z.describers = z.describers.filter((id) => id !== q.id);
+      if (!z.describers.length) g.finishCollab(task, false, now, 'no one was left to describe');
+    },
+    check(g, task, now) {
+      const z = task.g;
+      const wrong = z.describers.filter((id) => z.picks[id] !== z.runes[id]);
+      if (!wrong.length) return g.finishCollab(task, true, now, null);
+      g.finishCollab(task, false, now, `${wrong.length === 1 ? 'the rune' : 'the runes'} from ${names(g, wrong)} didn't match what the leader, ${g.nm(z.leader)}, picked`);
+    },
+    view(g, task, p) {
+      const z = task.g;
+      const v = { leader: g.nm(z.leader), isLeader: p.id === z.leader };
+      if (v.isLeader) {
+        v.grid = z.grid;
+        v.describers = z.describers.map((id) => ({ id, name: g.nm(id), pick: z.picks[id] || null, botRune: g.debug && g.get(id)?.bot ? z.shown[id] : undefined }));
+      } else {
+        v.myRune = z.shown[p.id];
+      }
+      return v;
+    },
+    bot(g, task, b, now) {
+      const z = task.g;
+      if (b.id !== z.leader || now < task.begunAt + 6000) return false;
+      for (const id of z.describers) z.picks[id] = rand() < 0.88 ? z.shown[id] : otherThan(z.grid, z.shown[id]);
+      this.check(g, task, now);
+      return true;
+    },
+  },
+
+  // Everyone holds, then releases together when the cue appears.
+  hold: {
+    limit: 60000,
+    help: 'Everyone presses and holds. When the cue appears, everyone lets go at once. Let go early, or too late, and your side breaks the line.',
+    begin(g, task) {
+      const z = task.g;
+      z.side = {};
+      shuffle(g.livingMembers(task)).forEach((id, i) => { z.side[id] = i % 2 ? 'Right' : 'Left'; });
+      z.holding = {}; z.released = {}; z.armedAt = null; z.cueAt = null; z.shownCue = {}; z.botAt = {};
+    },
+    act(g, task, p, a, now) {
+      const z = task.g;
+      if (a.move === 'down') {
+        if (z.released[p.id]) return;
+        z.holding[p.id] = true;
+        const living = g.livingMembers(task);
+        if (!z.armedAt && living.every((id) => z.holding[id])) {
+          z.armedAt = now;
+          z.cueAt = now + 6000 + rint(6000);
+          for (const id of living) {
+            z.shownCue[id] = z.cueAt;
+            if (g.corrupts(g.get(id), now)) {
+              z.shownCue[id] = z.cueAt + 900 + rint(900);
+              g.event(now, 'note', `${g.nm(id)}'s cue was corrupted (shown late).`, false);
+            }
+          }
+        }
+        return;
+      }
+      if (a.move === 'up') {
+        if (!z.armedAt) { z.holding[p.id] = false; return; } // nothing lost before everyone is holding
+        if (z.released[p.id]) return;
+        z.released[p.id] = now;
+        this.check(g, task, now);
+      }
+    },
+    lost(g, task, q, now) { delete task.g.holding[q.id]; this.check(g, task, now); },
+    tick(g, task, now) { if (task.g.cueAt && now > task.g.cueAt + HOLD_WINDOW + 400) this.check(g, task, now, true); },
+    check(g, task, now, final = false) {
+      const z = task.g;
+      if (!z.armedAt) return;
+      const living = g.livingMembers(task);
+      const broke = new Set();
+      for (const id of living) {
+        const t = z.released[id];
+        if (t != null && t < z.cueAt) broke.add(z.side[id]);
+        if (t != null && t > z.cueAt + HOLD_WINDOW) broke.add(z.side[id]);
+        if (t == null && final) broke.add(z.side[id]);
+      }
+      if (broke.size) {
+        const sides = [...broke].map((s) => `the ${s} side (${names(g, living.filter((id) => z.side[id] === s))})`);
+        return g.finishCollab(task, false, now, `${sides.join(' and ')} broke the line`);
+      }
+      if (living.every((id) => z.released[id] != null)) g.finishCollab(task, true, now, null);
+    },
+    view(g, task, p) {
+      const z = task.g;
+      const living = g.livingMembers(task);
+      const sides = { Left: [], Right: [] };
+      for (const id of living) sides[z.side[id]].push(g.nm(id));
+      return {
+        side: z.side[p.id], sides, armed: !!z.armedAt, cueAt: z.shownCue[p.id] || null,
+        holding: living.filter((id) => z.holding[id]).length, total: living.length,
+        iHolding: !!z.holding[p.id], iReleased: z.released[p.id] != null,
+      };
+    },
+    bot(g, task, b, now) {
+      const z = task.g;
+      if (!z.holding[b.id] && !z.released[b.id]) { this.act(g, task, b, { move: 'down' }, now); return true; }
+      if (z.cueAt && !z.released[b.id]) {
+        if (!z.botAt[b.id]) z.botAt[b.id] = z.shownCue[b.id] + 100 + rint(500);
+        if (now >= z.botAt[b.id]) { z.released[b.id] = Math.min(now, z.botAt[b.id] + 300); this.check(g, task, now); return true; }
+      }
+      return false;
+    },
+  },
+
+  // Spotters call out a flame's colour; their actors tap the matching one.
+  stations: {
+    limit: 90000,
+    help: 'You work in pairs. The spotter sees a flame and calls out its colour. Their partner taps the matching colour, three times in a row.',
+    begin(g, task, now) {
+      const z = task.g;
+      const ids = shuffle(g.livingMembers(task));
+      const parts = ids.length >= 4 ? [[ids[0], ids[1]], [ids[2], ids[3]]] : [[ids[0], ...ids.slice(1)]];
+      z.parts = parts.map(([spotter, ...actors], i) => ({ n: i + 1, spotter, actors, round: 0, done: false }));
+      for (const part of z.parts) this.round(g, part, now);
+    },
+    round(g, part, now) {
+      part.round++;
+      part.value = pick(FLAMES);
+      part.shown = part.value;
+      if (g.corrupts(g.get(part.spotter), now)) {
+        part.shown = otherThan(FLAMES, part.value);
+        g.event(now, 'note', `${g.nm(part.spotter)}'s flame was corrupted.`, false);
+      }
+      part.answers = {};
+      part.deadline = now + STATION_ROUND_MS;
+      part.botAt = now + 2000 + rint(2500);
+    },
+    partOf(task, id) { return task.g.parts.find((x) => x.spotter === id || x.actors.includes(id)); },
+    who(g, part) { return `spotter ${g.nm(part.spotter)}, ${part.actors.length > 1 ? 'actors' : 'actor'} ${names(g, part.actors)}`; },
+    act(g, task, p, a, now) {
+      const part = this.partOf(task, p.id);
+      if (!part || part.done) fail('Your part is finished.');
+      if (part.spotter === p.id) fail('You are the spotter. Call out the colour.');
+      if (part.answers[p.id]) fail('You already answered this round.');
+      if (!FLAMES.includes(a.flame)) fail('Pick a colour.');
+      let flame = a.flame;
+      if (g.corrupts(p, now)) { flame = otherThan(FLAMES, flame); g.event(now, 'note', `${p.name}'s tap was corrupted.`, false); }
+      part.answers[p.id] = flame;
+      if (flame !== part.value) return g.finishCollab(task, false, now, `pair ${part.n} went wrong (${this.who(g, part)})`);
+      if (part.actors.every((id) => part.answers[id])) {
+        if (part.round >= STATION_ROUNDS) part.done = true; else this.round(g, part, now);
+      }
+      if (task.g.parts.every((x) => x.done)) g.finishCollab(task, true, now, null);
+    },
+    lost(g, task, q, now) {
+      for (const part of task.g.parts) {
+        if (part.spotter === q.id) part.done = true;
+        part.actors = part.actors.filter((id) => id !== q.id);
+        if (!part.actors.length) part.done = true;
+      }
+      if (task.g.parts.every((x) => x.done)) g.finishCollab(task, true, now, null);
+    },
+    tick(g, task, now) {
+      for (const part of task.g.parts) {
+        if (!part.done && now > part.deadline + 500) return g.finishCollab(task, false, now, `pair ${part.n} was too slow (${this.who(g, part)})`);
+      }
+    },
+    view(g, task, p) {
+      const part = this.partOf(task, p.id);
+      if (!part) return { watching: true };
+      const spotterBot = g.debug && g.get(part.spotter)?.bot;
+      return {
+        pair: part.n, pairs: task.g.parts.length, round: part.round, rounds: STATION_ROUNDS, done: part.done,
+        isSpotter: part.spotter === p.id, spotter: g.nm(part.spotter), actors: part.actors.map((id) => g.nm(id)),
+        flame: part.spotter === p.id ? part.shown : undefined,
+        answered: !!part.answers[p.id], deadline: part.deadline, flames: FLAMES,
+        botCall: !part.done && part.spotter !== p.id && spotterBot ? part.shown : undefined,
+      };
+    },
+    bot(g, task, b, now) {
+      const part = this.partOf(task, b.id);
+      if (!part || part.done || part.spotter === b.id || part.answers[b.id] || now < part.botAt) return false;
+      const spotterBot = g.get(part.spotter)?.bot;
+      const flame = (spotterBot || g.debug) && rand() < 0.93 ? part.shown : pick(FLAMES);
+      this.act(g, task, b, { flame }, now);
+      return true;
+    },
+  },
+
+  // Everyone secretly gives some of their candles. The total must reach the target.
+  tithe: {
+    limit: 45000,
+    help: 'Each of you secretly holds some candles. Give as many as you like. Only the total is revealed, and it must reach the target.',
+    begin(g, task, now) {
+      const z = task.g;
+      z.tokens = {}; z.given = {};
+      for (const id of g.livingMembers(task)) z.tokens[id] = 3 + rint(5);
+      z.target = Math.ceil(Object.values(z.tokens).reduce((a, b) => a + b, 0) * 0.8);
+      z.botAt = now + 3000 + rint(4000);
+    },
+    act(g, task, p, a, now) {
+      const z = task.g;
+      if (z.given[p.id] != null) fail('You already gave.');
+      const n = Math.floor(Number(a.amount));
+      if (!(n >= 0 && n <= z.tokens[p.id])) fail(`Give between 0 and ${z.tokens[p.id]}.`);
+      let given = n;
+      if (n > 0 && g.corrupts(p, now)) { given = Math.max(0, n - 1 - rint(2)); g.event(now, 'note', `${p.name}'s gift was corrupted (${n} became ${given}).`, false); }
+      z.given[p.id] = given;
+      g.event(now, 'note', `${p.name} gave ${given} of ${z.tokens[p.id]} at the tithe.`, false);
+      this.check(g, task, now);
+    },
+    lost(g, task, q, now) {
+      const z = task.g;
+      if (z.given[q.id] == null) z.target = Math.ceil(g.livingMembers(task).reduce((a, id) => a + z.tokens[id], 0) * 0.8);
+      this.check(g, task, now);
+    },
+    check(g, task, now) {
+      const z = task.g;
+      const living = g.livingMembers(task);
+      if (!living.every((id) => z.given[id] != null)) return;
+      const total = Object.values(z.given).reduce((a, b) => a + b, 0);
+      g.finishCollab(task, total >= z.target, now, `${total} given of the ${z.target} needed`);
+    },
+    view(g, task, p) {
+      const z = task.g;
+      const living = g.livingMembers(task);
+      return { myTokens: z.tokens[p.id], target: z.target, gave: living.filter((id) => z.given[id] != null).length, total: living.length, myGift: z.given[p.id] ?? null };
+    },
+    bot(g, task, b, now) {
+      const z = task.g;
+      if (z.given[b.id] != null || now < z.botAt) return false;
+      this.act(g, task, b, { amount: b.team === 'vampires' ? Math.floor(z.tokens[b.id] / 2) : z.tokens[b.id] }, now);
+      return true;
+    },
+  },
+};
+const GROUP_TYPES = Object.keys(GROUP);
+
+module.exports = { Game, GameError, PRESETS, FIXED, SITE_CODES, QR_PREFIX, stageOf, CORRUPT, GROUP, GROUP_TYPES, FLAMES };

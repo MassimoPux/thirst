@@ -179,13 +179,13 @@ label { display: block; font: 700 12px var(--head); letter-spacing: .1em; text-t
 }
 
 /* toasts */
-#toasts { position: fixed; left: 0; right: 0; top: calc(10px + env(safe-area-inset-top)); z-index: 100; display: flex; flex-direction: column; align-items: center; gap: 8px; pointer-events: none; padding: 0 12px; }
+#toasts { position: fixed; left: 0; right: 0; bottom: calc(26px + env(safe-area-inset-bottom)); z-index: 100; display: flex; flex-direction: column-reverse; align-items: center; gap: 8px; pointer-events: none; padding: 0 12px; }
 .toast { background: var(--parch); color: var(--ink); padding: 10px 15px; border-radius: 6px; max-width: 480px; font: 600 17px var(--body); box-shadow: 0 0 0 2px var(--ink), 0 8px 20px rgba(0,0,0,.5); animation: tin .25s ease-out; }
 .toast.error { background: #f3d6d2; }
 .toast.death { background: var(--blood-hi); color: #fff; font: 700 17px var(--head); }
 .toast.good { background: var(--gold); }
 .toast.secret { background: #3a1015; color: #f3dcd8; box-shadow: 0 0 0 1px var(--blood-hi); }
-@keyframes tin { from { transform: translateY(-12px); opacity: 0; } }
+@keyframes tin { from { transform: translateY(12px); opacity: 0; } }
 .conn { position: fixed; right: 10px; bottom: calc(10px + env(safe-area-inset-bottom)); width: 9px; height: 9px; border-radius: 50%; background: var(--muted); z-index: 90; }
 .conn.ok { background: #5fae6f; }
 .conn.bad { background: var(--blood-hi); }

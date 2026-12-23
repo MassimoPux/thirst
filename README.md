@@ -27,7 +27,7 @@ No dependencies: plain Node.js (18+). Deploy to Render as a Web Service with `re
 3. Everyone joins with the 4-digit code or the lobby QR.
 4. The host starts the night.
 
-**Debug mode** (host, in the lobby) adds bots, fake scan buttons and fast timers, so the game can be tested alone. In debug mode the host sees everyone's role.
+**Debug mode** (host, in the lobby) adds bots, fake scan buttons and fast timers, so the game can be tested alone. In debug mode the host sees everyone's role, and can spawn any group task on demand (it arrives with two bots already in it). Bots tell the host what they'd say out loud, such as their rune or the flame they're calling.
 
 ## Rules in the app
 
@@ -38,7 +38,13 @@ No dependencies: plain Node.js (18+). Deploy to Render as a Web Service with `re
 - **Turning** has a long cooldown. The bitten player is told, but not by whom, and turns when the bite window ends unless the Priest blesses them. Turning raises the sire's thirst by 10%.
 - **Stakes:** staking a vampire or a bitten player kills only them. Staking an innocent kills both. Vampires can use stakes too. Roles are revealed on death.
 - **Solo tasks** spawn at random sites. A second player who scans watches instead. A failed task names the doer publicly. Failed or expired tasks add 1 doom.
-- **Group task (silent ordering):** 3–4 players, everyone has a secret number and taps in ascending order without talking, with one spare life. Success gives a stake to a random human in the group (bitten players are less likely; vampires never). Failure adds 3 doom and names who went out of order.
+- **Group tasks** need 3–4 players at one site. Success gives a stake to a random human in the group (bitten players are less likely; vampires never). Failure adds 3 doom and the announcement narrows down who was involved, without saying why. Five kinds, never the same twice in a row:
+  - **Silent ordering:** everyone has a secret number and taps in ascending order without talking, with one spare life. A failure names who played out of order.
+  - **Describe the runes:** a leader sees a grid of 12 runes; everyone else describes their own rune out loud and the leader picks each one. Sometimes two people secretly share a rune. A failure names the describers whose runes didn't match, and the leader.
+  - **Hold the line:** everyone holds, split into Left and Right sides, and lets go together when the cue appears (1.5 s window). A failure names the side that broke.
+  - **Call the flames:** spotter and actor pairs (or one spotter and two actors with 3 people). The spotter calls a flame's colour; the actor taps it, three in a row, 8 s each. A failure names the pair.
+  - **The tithe:** everyone secretly holds 3–7 candles and gives what they choose; the total must reach 80% of all candles. Only the total is revealed.
+- **Corrupted input** reaches group tasks too: a vampire's number, rune, flame or cue can be shown wrong, and their taps or gifts can be scrambled.
 - **Town bell:** anyone can ring it to call everyone to the town square. Nobody has to come.
 - **Dead players** spectate and see everyone's roles.
 

@@ -349,6 +349,8 @@ function viewDebug(st) {
   const rows = st.players.map((p) => `<li><span>${esc(p.name)} <span class="small muted">${esc(p.role || '')}${p.thirst != null ? ` · thirst ${p.thirst}%` : ''}${p.bitten ? ' · bitten' : ''}${p.stakes ? ` · ${p.stakes} stake` : ''}</span></span></li>`).join('');
   return `<div class="card dark"><h3 style="margin-top:0">Debug</h3>
     <p class="small muted">Pretend to scan a site:</p><div>${sites}</div>
+    <p class="small muted" style="margin-top:12px">Spawn a group task now:</p>
+    <div>${['ordering', 'describe', 'hold', 'stations', 'tithe'].map((k) => `<button class="small ghost" data-act="dgroup" data-type="${k}">${k}</button>`).join(' ')}</div>
     <ul class="list" style="margin-top:10px">${rows}</ul>
     <h3>Tasks (with who's on them)</h3>${taskRows(st, true)}
     <h3>Full timeline</h3>${feedRows((st.events || []).slice(-40))}</div>`;
@@ -500,11 +502,13 @@ function openTask(reply) {
   S.taskOpen = true;
   S.scanReply = reply;
   S.play = null;
+  S.openTaskId = null;
   $('#task').hidden = false;
   renderTask();
 }
 function closeTask() {
   if (S.play && S.play.timer) clearInterval(S.play.timer);
+  S.holdUI = null; S.descSel = null; S.titheN = null;
   S.taskOpen = false; S.play = null; S.scanReply = null;
   const el = $('#task'); el.hidden = true; el.innerHTML = '';
 }
@@ -527,15 +531,21 @@ function renderTask() {
   if (!t) {
     if (r && r.empty) {
       el.innerHTML = `<div class="sheet task-screen"><div class="where">${esc(r.name)}</div><h2 style="margin-top:20px">Nothing here</h2><p class="muted">There is no task at this site right now.</p><button data-act="closeTask">Close</button></div>`;
-    } else if (r && r.taskId && !S.taskSeen) {
-      el.innerHTML = '<div class="sheet task-screen"><p class="muted">Opening…</p></div>';
-      S.taskSeen = true;
+    } else if (r && r.taskId && S.openTaskId == null) {
+      el.innerHTML = '<div class="sheet task-screen"><p class="muted" style="margin-top:80px">Opening…</p></div>';
     } else {
-      el.innerHTML = `<div class="sheet task-screen"><h2 style="margin-top:20px">The task has ended</h2><p class="muted">Check the news for how it went.</p><button data-act="closeTask">Close</button></div>`;
+      const lr = st.lastResult && st.lastResult.taskId === S.openTaskId ? st.lastResult : null;
+      S.holdUI = null;
+      el.innerHTML = lr
+        ? `<div class="sheet task-screen"><div class="result-big ${lr.ok ? 'ok' : 'bad'}">${lr.ok ? 'Done' : 'Failed'}</div>
+            <p class="muted">${esc(lr.text ? lr.text.charAt(0).toUpperCase() + lr.text.slice(1) + '.' : '')}</p>
+            <p class="muted small">${lr.ok ? 'A stake went to one of the humans in your group, in secret.' : 'Everyone has been told.'}</p>
+            <button data-act="closeTask">Close</button></div>`
+        : `<div class="sheet task-screen"><h2 style="margin-top:20px">The task has ended</h2><p class="muted">Check the news for how it went.</p><button data-act="closeTask">Close</button></div>`;
     }
     return;
   }
-  S.taskSeen = false;
+  S.openTaskId = t.id;
   const head = `<div class="where">${esc(t.siteName)}</div><h2>${esc(t.name)}</h2>`;
   if (t.kind === 'solo' && t.role === 'watcher') {
     el.innerHTML = `<div class="sheet task-screen">${head}
@@ -553,24 +563,122 @@ function renderTask() {
       <button class="ghost" data-act="leaveTask">Leave</button></div>`;
     return;
   }
-  // Group task: silent ordering.
+  // Group tasks.
   if (!t.begunAt) {
+    S.holdUI = null;
     el.innerHTML = `<div class="sheet task-screen">${head}
-      <p class="muted">${TASK_HELP.ordering}</p>
+      <p class="muted">${TASK_HELP[t.type] || ''}</p>
       <div class="card dark"><b>${t.members.length} / ${t.max}</b> here: ${esc(t.members.join(', '))}</div>
       <p class="small muted">Needs ${t.min}–${t.max}. Expires in ${cd(t.expiresAt)}.</p>
       <button class="big" data-act="beginGroup" ${t.members.length < t.min ? 'disabled' : ''}>Begin</button>
       <button class="ghost" data-act="leaveTask">Leave</button></div>`;
     return;
   }
-  el.innerHTML = `<div class="sheet task-screen">${head}
-    <p class="muted small">No talking. Tap when you think yours is the lowest number left.</p>
-    <div class="big-num">${t.myNumber}</div>
-    <button class="big" data-act="playGroup" ${t.iPlayed ? 'disabled' : ''}>${t.iPlayed ? 'Played' : 'Play'}</button>
-    <p class="small">Played: ${esc(t.played.join(', ') || 'nobody yet')}</p>
-    <p class="small muted">Spare lives: ${Math.max(0, t.lives)} · ${cd(t.endsAt)} left</p>
-    ${t.mistakes.length ? `<p class="small red">Out of order: ${esc(t.mistakes.join('; '))}</p>` : ''}</div>`;
+  const foot = `<p class="small muted">${cd(t.endsAt)} left</p>`;
+  GROUP_UI[t.type](el, t, t.game || {}, head, foot);
 }
+
+const FLAME_HEX = { red: '#c62f2f', blue: '#2f63c6', green: '#2f9a4a', white: '#f2efe6', gold: '#d9a62b', violet: '#7d3fb8' };
+const groupAct = (data) => act('group', { data });
+
+const GROUP_UI = {
+  ordering(el, t, g, head, foot) {
+    el.innerHTML = `<div class="sheet task-screen">${head}
+      <p class="muted small">No talking. Tap when you think yours is the lowest number left.</p>
+      <div class="big-num">${g.myNumber}</div>
+      <button class="big" data-act="groupPlay" ${g.iPlayed ? 'disabled' : ''}>${g.iPlayed ? 'Played' : 'Play'}</button>
+      <p class="small">Played: ${esc(g.played.join(', ') || 'nobody yet')}</p>
+      <p class="small muted">Spare lives: ${Math.max(0, g.lives)}</p>
+      ${g.mistakes.length ? `<p class="small red">Out of order: ${esc(g.mistakes.join('; '))}</p>` : ''}${foot}</div>`;
+  },
+
+  describe(el, t, g, head, foot) {
+    if (!g.isLeader) {
+      el.innerHTML = `<div class="sheet task-screen">${head}
+        <p class="muted">Describe this rune out loud to <b>${esc(g.leader)}</b>. Don't show your screen, and don't draw it.</p>
+        <div class="big-num" style="font-size:120px">${esc(g.myRune)}</div>${foot}</div>`;
+      return;
+    }
+    const sel = g.describers.find((d) => d.id === S.descSel) ? S.descSel : (g.describers.find((d) => !d.pick) || g.describers[0]).id;
+    S.descSel = sel;
+    const rows = g.describers.map((d) => `<button class="ghost ${d.id === sel ? 'sel' : ''}" data-act="descSel" data-id="${d.id}" style="display:flex;justify-content:space-between${d.id === sel ? ';box-shadow:0 0 0 2px var(--gold)' : ''}">
+      <span>${esc(d.name)}${d.botRune ? ` <span class="small muted">(bot: ${esc(d.botRune)})</span>` : ''}</span><span style="font-size:26px">${d.pick ? esc(d.pick) : '?'}</span></button>`).join('');
+    el.innerHTML = `<div class="sheet task-screen">${head}
+      <p class="muted small">You are the leader. Tap a person, listen to their description, then tap the rune you think it is.</p>
+      <div class="pick-list">${rows}</div>
+      <div class="cells c4">${g.grid.map((r) => `<button class="cell rune" data-act="descRune" data-rune="${esc(r)}">${esc(r)}</button>`).join('')}</div>
+      <button class="big" data-act="descSubmit" ${g.describers.every((d) => d.pick) ? '' : 'disabled'}>Done</button>${foot}</div>`;
+  },
+
+  // Drawn once per task; later updates only touch the text, so a press in progress survives.
+  hold(el, t, g, head, foot) {
+    if (!S.holdUI || S.holdUI.taskId !== t.id || !$('#syncbtn')) {
+      S.holdUI = { taskId: t.id, down: false };
+      el.innerHTML = `<div class="sheet task-screen">${head}
+        <p class="muted small">Hold the button. When it says LET GO, everyone lets go at once.</p>
+        <p id="syncside"></p>
+        <div class="hold-btn" id="syncbtn"><span id="synctxt">Hold</span></div>
+        <p id="syncstatus" class="muted"></p><div id="syncfoot"></div></div>`;
+      const btn = $('#syncbtn');
+      btn.addEventListener('pointerdown', (e) => { e.preventDefault(); if (S.holdUI.released) return; S.holdUI.down = true; btn.classList.add('holding'); groupAct({ move: 'down' }); });
+      const up = () => { if (!S.holdUI || !S.holdUI.down) return; S.holdUI.down = false; btn.classList.remove('holding'); if (S.holdUI.armed) S.holdUI.released = true; groupAct({ move: 'up' }); };
+      for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) btn.addEventListener(ev, up);
+      btn.addEventListener('contextmenu', (e) => e.preventDefault());
+    }
+    Object.assign(S.holdUI, { armed: g.armed, cueAt: g.cueAt, released: S.holdUI.released || g.iReleased });
+    $('#syncside').innerHTML = `You are on the <b>${esc(g.side)}</b> side. Left: ${esc(g.sides.Left.join(', '))} · Right: ${esc(g.sides.Right.join(', '))}`;
+    $('#syncstatus').textContent = g.iReleased ? 'You let go. Waiting for the others…' : g.armed ? 'Everyone is holding. Wait for it…' : `${g.holding} of ${g.total} holding`;
+    $('#syncfoot').innerHTML = foot;
+  },
+
+  stations(el, t, g, head, foot) {
+    if (g.watching || g.done) {
+      el.innerHTML = `<div class="sheet task-screen">${head}<p class="muted" style="margin-top:30px">Your pair is done. Waiting for the others…</p>${foot}</div>`;
+      return;
+    }
+    const info = `<p class="small">Pair ${g.pair} of ${g.pairs} · flame ${g.round} of ${g.rounds} · ${cd(g.deadline)}</p>`;
+    if (g.isSpotter) {
+      el.innerHTML = `<div class="sheet task-screen">${head}${info}
+        <p class="muted">Call out this colour to ${esc(g.actors.join(' and '))}.</p>
+        <div style="width:170px;height:170px;border-radius:50%;margin:20px auto;background:${FLAME_HEX[g.flame]};box-shadow:0 0 40px ${FLAME_HEX[g.flame]}"></div>
+        <div class="result-big" style="text-transform:capitalize">${esc(g.flame)}</div>${foot}</div>`;
+      return;
+    }
+    el.innerHTML = `<div class="sheet task-screen">${head}${info}
+      <p class="muted">Listen to ${esc(g.spotter)} and tap the colour they call.${g.botCall ? ` <span class="small">(bot calls: ${esc(g.botCall)})</span>` : ''}</p>
+      ${g.answered ? '<p style="margin:40px 0">Waiting for the next flame…</p>' : `<div class="cells c3">${g.flames.map((f) => `<button class="cell" data-act="flame" data-flame="${f}" style="background:${FLAME_HEX[f]};color:${f === 'white' || f === 'gold' ? '#1b1418' : '#fff'};font-size:15px;text-transform:capitalize">${f}</button>`).join('')}</div>`}${foot}</div>`;
+  },
+
+  tithe(el, t, g, head, foot) {
+    if (g.myGift != null) {
+      el.innerHTML = `<div class="sheet task-screen">${head}<p style="margin-top:30px">You gave <b>${g.myGift}</b>.</p>
+        <p class="muted">${g.gave} of ${g.total} have given. The group needs ${g.target} in total.</p>${foot}</div>`;
+      return;
+    }
+    const n = S.titheN != null && S.titheN <= g.myTokens ? S.titheN : g.myTokens;
+    S.titheN = n;
+    el.innerHTML = `<div class="sheet task-screen">${head}
+      <p>You hold <b>${g.myTokens}</b> candles. The group needs <b>${g.target}</b> in total.</p>
+      <p class="muted small">Only the total is revealed. ${g.gave} of ${g.total} have given.</p>
+      <div class="cells c4">${Array.from({ length: g.myTokens + 1 }, (_, i) => `<button class="cell ${i === n ? 'on' : ''}" data-act="titheN" data-n="${i}">${i}</button>`).join('')}</div>
+      <button class="big" data-act="titheGive">Give ${n}</button>${foot}</div>`;
+  },
+};
+
+// The hold task's cue runs on the phone's clock (synced to the server).
+setInterval(() => {
+  const h = S.holdUI;
+  const txt = $('#synctxt');
+  if (!h || !txt) return;
+  const go = h.armed && h.cueAt && now() >= h.cueAt;
+  const label = h.released ? 'Released' : go ? 'LET GO!' : h.down ? 'Holding…' : 'Hold';
+  if (txt.textContent !== label) {
+    txt.textContent = label;
+    if (label === 'LET GO!') buzz([150]);
+  }
+  $('#syncbtn').style.background = go && !h.released ? 'var(--gold)' : '';
+  $('#syncbtn').style.color = go && !h.released ? 'var(--ink)' : '';
+}, 40);
 
 const TASK_HELP = {
   runes: 'Four runes will flash for 3 seconds. Then tap them in the same order.',
@@ -579,6 +687,10 @@ const TASK_HELP = {
   well: 'Stop the bucket inside the marked band. The water is icy.',
   garlic: 'Tap every bulb of garlic, and nothing else, then tap Done.',
   ordering: 'Everyone gets a secret number. Without talking, each of you taps Play when you think yours is the lowest left.',
+  describe: 'One of you becomes the leader and sees a grid of runes. Everyone else describes their own rune out loud, and the leader picks each one.',
+  hold: 'Everyone presses and holds. When the cue appears, everyone lets go at once. Let go early or late and your side breaks the line.',
+  stations: 'You work in pairs. The spotter sees a flame and calls out its colour; their partner taps the matching colour, three times in a row.',
+  tithe: 'Each of you secretly holds some candles. Give as many as you choose. Only the total is revealed, and it has to reach the target.',
 };
 
 async function startSolo() {
@@ -731,11 +843,18 @@ document.addEventListener('click', async (e) => {
     case 'scan': return openScanner();
     case 'closeScan': return closeScanner();
     case 'dscan': { const j = await act('debugScan', { site: Number(b.dataset.site) }); if (j && j.reply) openTask(j.reply); return; }
+    case 'dgroup': return act('debugGroup', { groupType: b.dataset.type });
     case 'closeTask': return closeTask();
     case 'leaveTask': await act('leaveTask'); return closeTask();
     case 'startSolo': return startSolo();
     case 'beginGroup': return act('beginGroup');
-    case 'playGroup': buzz([30]); return act('playGroup');
+    case 'groupPlay': buzz([30]); return groupAct({});
+    case 'descSel': S.descSel = b.dataset.id; return renderTask();
+    case 'descRune': if (S.descSel) { const who = S.descSel; S.descSel = null; await groupAct({ move: 'assign', who, rune: b.dataset.rune }); } return;
+    case 'descSubmit': return groupAct({ move: 'submit' });
+    case 'flame': buzz([30]); return groupAct({ flame: b.dataset.flame });
+    case 'titheN': S.titheN = Number(b.dataset.n); return renderTask();
+    case 'titheGive': return groupAct({ amount: S.titheN });
     case 'bell': return act('bell');
     case 'closeSheet': if (S.hold && S.hold.start) act('leechCancel', {}, true); S.hold = null; return closeSheet();
     case 'leechPick': return openSheet('leech');
