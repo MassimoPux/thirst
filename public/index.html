@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <meta name="theme-color" content="#121015">
+  <meta name="app-version" content="__VERSION__">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Thirst">
+  <meta name="mobile-web-app-capable" content="yes">
+  <title>Thirst</title>
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;700&family=EB+Garamond:wght@400;600;700&display=swap">
+  <link rel="stylesheet" href="/style.css?v=__VERSION__">
+  <!-- QR code drawing and camera scanning -->
+  <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+</head>
+<body>
+  <main id="app"></main>
+  <div id="task" class="overlay solid" hidden></div>
+  <div id="sheet" class="overlay" hidden></div>
+  <div id="scanner" class="overlay" hidden></div>
+  <div id="toasts"></div>
+  <div id="conn" class="conn" title="Connection"></div>
+  <script src="/app.js?v=__VERSION__"></script>
+</body>
+</html>

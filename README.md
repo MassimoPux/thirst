@@ -1,0 +1,45 @@
+# Thirst
+
+A real-life social deduction game set in a gothic town, played around a house with phones and QR codes.
+
+One player starts as a vampire. Their thirst never stops rising, and the higher it gets, the more obvious they become. They have to turn other players before they're found, so the infection outlives them. Humans race between sites doing tasks to hold back the doom meter, and earn stakes from group tasks to hunt the vampires down.
+
+## Running it
+
+```
+npm start        # http://localhost:3000
+npm test         # rules checks + end-to-end server check
+```
+
+No dependencies: plain Node.js (18+). Deploy to Render as a Web Service with `render.yaml` (the free plan works; the app pings itself during a game to stay awake).
+
+## Files
+
+- `game.js`: the rules engine. All timers, roles, thirst, bites, leeches, stakes and tasks. Decides what each phone is allowed to know.
+- `server.js`: HTTP server, with live updates over Server-Sent Events.
+- `public/`: the phone app (lobby, role briefing, home, task mini-games, leech hold, spectator mode, game-over timeline, printable QR cards).
+- `test/`: rules and end-to-end tests.
+
+## Setting up a game
+
+1. Use the same 10 QR cards as False Colours (Site 1–10). If you need to print them, the host can tap **Print QR cards** in the lobby.
+2. In the lobby, the host names each site after where its card is, picks the town square, and picks a length: **Standard** (25–30 min) or **Quick** (15–20 min).
+3. Everyone joins with the 4-digit code or the lobby QR.
+4. The host starts the night.
+
+**Debug mode** (host, in the lobby) adds bots, fake scan buttons and fast timers, so the game can be tested alone. In debug mode the host sees everyone's role.
+
+## Rules in the app
+
+- **Roles:** one Vampire, one Hunter (starts with a stake), one Priest, everyone else Human.
+- **Wins:** humans win when no vampires or bitten players are left. Vampires win at parity (bitten players count as human) or when the doom meter fills.
+- **Thirst** rises constantly. Symptoms by stage: falling body temperature (shown on every player card), corrupted task inputs, and garlic tasks they can't do.
+- **Leech events** come privately at intervals. The vampire picks anyone and holds for 12 s (10 s on Quick) to pause their thirst. The victim is told, and runs cold for a while. No leeching the same person twice in a row.
+- **Turning** has a long cooldown. The bitten player is told, but not by whom, and turns when the bite window ends unless the Priest blesses them. Turning raises the sire's thirst by 10%.
+- **Stakes:** staking a vampire or a bitten player kills only them. Staking an innocent kills both. Vampires can use stakes too. Roles are revealed on death.
+- **Solo tasks** spawn at random sites. A second player who scans watches instead. A failed task names the doer publicly. Failed or expired tasks add 1 doom.
+- **Group task (silent ordering):** 3–4 players, everyone has a secret number and taps in ascending order without talking, with one spare life. Success gives a stake to a random human in the group (bitten players are less likely; vampires never). Failure adds 3 doom and names who went out of order.
+- **Town bell:** anyone can ring it to call everyone to the town square. Nobody has to come.
+- **Dead players** spectate and see everyone's roles.
+
+All timers are in `PRESETS` at the top of `game.js`.
