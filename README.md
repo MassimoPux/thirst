@@ -26,7 +26,10 @@ Mute from the speaker button on the home screen or in the lobby (remembered per 
 ```
 npm start        # http://localhost:3000
 npm test         # rules checks + end-to-end server check
+node test/sim.js 400 9   # balance simulator: 400 games of 9 players per preset
 ```
+
+The simulator plays whole games with the real rules engine and simple agents (humans do tasks, ask for temperatures, confess bites and stake their top suspect; vampires leech, bite, sabotage group tasks, refuse when cold and lie about readings). The agents' behaviour is set by `K` at the top of `test/sim.js`; results are a guide to which way balance leans, not exact win rates.
 
 No dependencies: plain Node.js (18+). Deploy to Render as a Web Service with `render.yaml` (the free plan works; the app pings itself during a game to stay awake).
 
