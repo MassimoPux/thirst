@@ -44,7 +44,7 @@ No dependencies: plain Node.js (18+). Deploy to Render as a Web Service with `re
 
 1. Use the same 10 QR cards as False Colours (Site 1–10). If you need to print them, the host can tap **Print QR cards** in the lobby.
 2. In the lobby, the host names each site after where its card is, picks the town square, and picks a length: **Standard** (20–30 min) or **Quick** (15–20 min).
-3. Everyone joins with the 4-digit code or the lobby QR.
+3. Everyone joins with the 4-digit code or the lobby QR. The game **auto-balances for the number of players**: the recommended settings (in **Advanced settings**) update as people join, tuned with the simulator so the humans win about half the time at any size from 5 to 12 (12+ uses the 11-player settings). The host can change any of them; a changed value stays until it is cleared or **Reset all to recommended** is tapped. Changing the length preset resets them.
 4. The host starts the night.
 
 **Debug mode** (host, in the lobby) lets you test the whole game alone:
@@ -77,4 +77,4 @@ Bots tell you what they'd say out loud in group tasks, such as their grave mark 
 - **Town bell:** anyone can ring it to call everyone to the town square. Nobody has to come.
 - **Dead players** spectate and see everyone's roles.
 
-All timers are in `PRESETS` at the top of `game.js`.
+All timers are in `PRESETS` at the top of `game.js`; the per-size balance is `SIZE_TUNING` (the starting vampire's slowdown, and multipliers on the doom meter and turning cooldown).

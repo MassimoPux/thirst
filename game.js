@@ -18,21 +18,19 @@ const MIN = 60000;
 const PRESETS = {
   standard: {
     label: 'Standard (20–30 min)',
-    thirstFull: 31 * MIN,      // 0 → 100% thirst with no pauses
-    starterSlow: 1.5,          // the starting vampire thirsts this many times more slowly
+    thirstFull: 31 * MIN,      // 0 → 100% thirst with no pauses (the starting vampire: see SIZE_TUNING)
     leechFirst: 4 * MIN, leechEvery: 5 * MIN, leechLimit: 45000, leechHold: 12000,
     leechPause: 2 * MIN, leechedFor: 75000,
     turnCooldown: 10 * MIN, biteWindow: 90000, sireJump: 10,
     soloEvery: 3 * MIN,        // per living player
     soloTimeout: 3 * MIN,
     collabFirst: 5 * MIN, collabEvery: 8 * MIN, collabTimeout: 3 * MIN,
-    doomPerPlayer: 1.7,
+    doomPerPlayer: 1.7,        // × SIZE_TUNING doom; the host can set the meter size directly
     tempAskCooldown: 45000,    // between temperature requests, per asker
   },
   quick: {
     label: 'Quick (15–20 min)',
     thirstFull: 21 * MIN,
-    starterSlow: 1.4,
     leechFirst: 3 * MIN, leechEvery: 3.5 * MIN, leechLimit: 30000, leechHold: 10000,
     leechPause: 75000, leechedFor: 50000,
     turnCooldown: 7 * MIN, biteWindow: 60000, sireJump: 10,
@@ -45,6 +43,52 @@ const PRESETS = {
 };
 // Debug "fast timers" divide every timer by this, except the leech hold.
 const FAST = 4;
+
+// Auto-balance by lobby size, found with test/sim.js so the humans win about half
+// the time at every size. For each preset and player count: how much slower the
+// starting vampire thirsts, and multipliers on the doom meter and turning cooldown.
+// Sizes outside the table use the nearest entry.
+const SIZE_TUNING = {
+  standard: {
+    5: { slow: 1, doom: 1.25, cd: 1 },
+    6: { slow: 1.4, doom: 1.25, cd: 1 },
+    7: { slow: 1.4, doom: 1.25, cd: 1 },
+    8: { slow: 1.4, doom: 1, cd: 1 },
+    9: { slow: 1.5, doom: 1, cd: 1 },
+    10: { slow: 1.65, doom: 1, cd: 1 },
+    11: { slow: 1.6, doom: 0.8, cd: 1.25 },
+  },
+  quick: {
+    5: { slow: 1, doom: 1.5, cd: 1.25 },
+    6: { slow: 1.4, doom: 1.25, cd: 1.25 },
+    7: { slow: 1.4, doom: 1.25, cd: 1 },
+    8: { slow: 1.6, doom: 1.25, cd: 1 },
+    9: { slow: 1.55, doom: 1, cd: 1 },
+    10: { slow: 1.55, doom: 1, cd: 1 },
+    11: { slow: 1.5, doom: 1, cd: 0.85 },
+  },
+};
+function sizeTuning(preset, n) {
+  const table = SIZE_TUNING[preset];
+  const sizes = Object.keys(table).map(Number);
+  const nearest = sizes.reduce((a, b) => (Math.abs(b - n) < Math.abs(a - n) ? b : a));
+  return table[nearest];
+}
+
+// Settings the host can change in the lobby. Values are stored in milliseconds
+// (or plain numbers); `scale` converts to the unit shown on screen.
+const SETTINGS = [
+  { key: 'thirstFull', label: 'Thirst: minutes until fully obvious', unit: 'min', scale: MIN, min: 3, max: 90, step: 0.5 },
+  { key: 'starterSlow', label: 'Starting vampire thirsts slower by', unit: '×', scale: 1, min: 0.5, max: 3, step: 0.05 },
+  { key: 'turnCooldown', label: 'Turning cooldown', unit: 'min', scale: MIN, min: 1, max: 40, step: 0.5 },
+  { key: 'biteWindow', label: 'Time before a bite takes effect', unit: 's', scale: 1000, min: 15, max: 600, step: 5 },
+  { key: 'leechEvery', label: 'Leech events every', unit: 'min', scale: MIN, min: 0.5, max: 20, step: 0.5 },
+  { key: 'leechPause', label: 'Thirst pause per leech', unit: 's', scale: 1000, min: 0, max: 900, step: 5 },
+  { key: 'soloEvery', label: 'Solo tasks: one per player every', unit: 'min', scale: MIN, min: 0.5, max: 15, step: 0.5 },
+  { key: 'collabEvery', label: 'Group task every', unit: 'min', scale: MIN, min: 1, max: 30, step: 0.5 },
+  { key: 'doomMax', label: 'Doom meter size', unit: 'points', scale: 1, min: 2, max: 100, step: 1 },
+  { key: 'tempAskCooldown', label: 'Temperature request cooldown', unit: 's', scale: 1000, min: 0, max: 600, step: 5 },
+];
 
 const FIXED = {
   minPlayers: 5,
@@ -105,6 +149,8 @@ class Game {
     this.botCount = 0;
     this.botsAuto = true;          // debug: bots act on their own
     this.forcedRoles = new Map();  // debug: player id -> role chosen in the lobby
+    this.overrides = {};           // host's changes to the recommended settings (kept between games)
+    this.startCount = 0;
     this.siteNames = SITE_CODES.map(() => ''); // kept between games
     this.townSquare = 1;
     this.players = new Map();
@@ -133,10 +179,41 @@ class Game {
 
   // ---------- timers ----------
 
+  // Players the balance is tuned for: everyone in the lobby, then the starting count.
+  balanceCount() { return this.phase === 'lobby' ? Math.max(this.players.size, 1) : this.startCount || this.players.size; }
+
+  // The recommended value for this preset and lobby size, before any host change.
+  recommended(key) {
+    const base = PRESETS[this.preset][key];
+    const st = sizeTuning(this.preset, this.balanceCount());
+    if (key === 'starterSlow') return st.slow;
+    if (key === 'doomPerPlayer') return base * st.doom;
+    if (key === 'turnCooldown') return base * st.cd;
+    if (key === 'doomMax') return Math.max(2, Math.round(this.recommended('doomPerPlayer') * this.balanceCount()));
+    return base;
+  }
+
   t(key) {
-    const v = PRESETS[this.preset][key];
-    if (!this.fast || key === 'leechHold' || key === 'doomPerPlayer' || key === 'sireJump' || key === 'starterSlow') return v;
+    const v = this.overrides[key] ?? this.recommended(key);
+    if (!this.fast || ['leechHold', 'doomPerPlayer', 'doomMax', 'sireJump', 'starterSlow'].includes(key)) return v;
     return v / FAST;
+  }
+
+  setSetting(key, value) {
+    const def = SETTINGS.find((x) => x.key === key);
+    if (!def) fail('Unknown setting.');
+    if (value === null || value === '' || value === undefined) { delete this.overrides[key]; return; }
+    const shown = Number(value);
+    if (!Number.isFinite(shown) || shown < def.min || shown > def.max) fail(`${def.label}: choose between ${def.min} and ${def.max} ${def.unit}.`);
+    this.overrides[key] = shown * def.scale;
+  }
+
+  settingsView() {
+    return SETTINGS.map((d) => ({
+      key: d.key, label: d.label, unit: d.unit, min: d.min, max: d.max, step: d.step,
+      recommended: Math.round(this.recommended(d.key) / d.scale * 100) / 100,
+      value: this.overrides[d.key] != null ? Math.round(this.overrides[d.key] / d.scale * 100) / 100 : null,
+    }));
   }
 
   // ---------- lobby ----------
@@ -181,7 +258,7 @@ class Game {
   }
 
   setOptions(o) {
-    if (o.preset !== undefined) { if (!PRESETS[o.preset]) fail('Unknown preset.'); this.preset = o.preset; }
+    if (o.preset !== undefined) { if (!PRESETS[o.preset]) fail('Unknown preset.'); if (o.preset !== this.preset) this.overrides = {}; this.preset = o.preset; }
     if (o.fast !== undefined) this.fast = !!o.fast && this.debug;
     if (o.townSquare !== undefined) {
       const n = Number(o.townSquare);
@@ -235,7 +312,8 @@ class Game {
     });
     this.phase = 'running';
     this.startedAt = now;
-    this.doomMax = Math.round(this.t('doomPerPlayer') * all.length);
+    this.startCount = all.length;
+    this.doomMax = this.t('doomMax');
     this.nextLeechAt = now + this.t('leechFirst');
     this.nextCollabAt = now + this.t('collabFirst');
     for (let i = 0; i < FIXED.startingTasks; i++) this.spawnSolo(now);
@@ -910,6 +988,8 @@ class Game {
     const needLobby = () => { if (this.phase !== 'lobby') fail('Only in the lobby.'); };
     switch (a.type) {
       case 'options': needHost(); needLobby(); this.setOptions(a); return { broadcast: true };
+      case 'setting': needHost(); needLobby(); this.setSetting(a.key, a.value); return { broadcast: true };
+      case 'resetSettings': needHost(); needLobby(); this.overrides = {}; return { broadcast: true };
       case 'siteName': needHost(); needLobby(); this.setSiteName(a.site, a.name); return { broadcast: true };
       case 'debug': needHost(); needLobby(); this.setDebug(a.on); return { broadcast: true };
       case 'addBot': {
@@ -1070,6 +1150,7 @@ class Game {
       return {
         ...base, fast: this.fast,
         presets: Object.entries(PRESETS).map(([k, v]) => ({ key: k, label: v.label })),
+        settings: this.settingsView(), tunedFor: this.balanceCount(),
         minPlayers: this.debug ? 2 : FIXED.minPlayers,
         players: [...this.players.values()].map((q) => ({ id: q.id, name: q.name, bot: q.bot || undefined, host: q.id === this.hostId || undefined, forcedRole: this.debug ? this.forcedRoles.get(q.id) || null : undefined })),
       };
@@ -1477,4 +1558,4 @@ const GROUP = {
 };
 const GROUP_TYPES = Object.keys(GROUP);
 
-module.exports = { Game, GameError, PRESETS, FIXED, SITE_CODES, QR_PREFIX, stageOf, CORRUPT, GROUP, GROUP_TYPES, FLAMES };
+module.exports = { Game, GameError, PRESETS, FIXED, SITE_CODES, QR_PREFIX, stageOf, CORRUPT, GROUP, GROUP_TYPES, FLAMES, SIZE_TUNING, SETTINGS };

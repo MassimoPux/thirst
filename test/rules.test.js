@@ -32,7 +32,7 @@ test('roles: one vampire, one hunter with a stake, one priest', () => {
 test('doom meter scales with players and preset', () => {
   assert.strictEqual(setup(9).g.doomMax, 15);
   assert.strictEqual(setup(9, 'quick').g.doomMax, 14);
-  assert.strictEqual(setup(6).g.doomMax, 10);
+  assert.strictEqual(setup(6).g.doomMax, 13); // small lobbies get a bigger meter per player
 });
 
 test('needs 5 players outside debug mode', () => {
@@ -43,7 +43,7 @@ test('needs 5 players outside debug mode', () => {
 
 test('thirst rises to 100% over the preset time and stops at 100', () => {
   const { g, vamp } = setup();
-  const full = PRESETS.standard.thirstFull * PRESETS.standard.starterSlow; // the starting vampire is slower
+  const full = PRESETS.standard.thirstFull * g.t('starterSlow'); // the starting vampire is slower
   g.updateThirst(vamp, T0 + full / 2);
   assert.ok(Math.abs(vamp.thirst - 50) < 0.01);
   g.updateThirst(vamp, T0 + full * 2);
@@ -165,7 +165,7 @@ test('missed leech events close', () => {
 
 test('vampires run cold as thirst rises', () => {
   const { g, vamp } = setup();
-  const t = T0 + PRESETS.standard.thirstFull * PRESETS.standard.starterSlow;
+  const t = T0 + PRESETS.standard.thirstFull * g.t('starterSlow');
   assert.ok(g.tempOf(vamp, t) < 34);
 });
 
@@ -596,6 +596,41 @@ test('asking: cooldown, refusals and silence are announced', () => {
   const e = g.events.filter((x) => x.pub && x.kind === 'declined').pop();
   assert.ok(e.text.includes(c.name) && e.text.includes('ignored'));
   assert.strictEqual(g.tempRequests.length, 0);
+});
+
+// ---------- auto-balance and host settings ----------
+test('settings: recommended values follow lobby size; host changes override them', () => {
+  const g = new Game('5', T0);
+  const host = g.addPlayer('Host', { host: true });
+  for (let i = 0; i < 4; i++) g.addPlayer(`P${i}`);
+  const act = (type, extra = {}) => g.handle(host.secret, { type, ...extra }, T0);
+  const doomAt5 = g.recommended('doomMax');
+  for (let i = 4; i < 9; i++) g.addPlayer(`P${i}`);
+  assert.notStrictEqual(g.recommended('doomMax'), doomAt5, 'doom follows player count');
+  act('setting', { key: 'doomMax', value: 21 });
+  act('setting', { key: 'thirstFull', value: 12 });
+  assert.throws(() => act('setting', { key: 'thirstFull', value: 0 }), /between/);
+  assert.throws(() => act('setting', { key: 'nope', value: 1 }), /Unknown setting/);
+  const v = g.viewFor(host.secret, T0);
+  assert.strictEqual(v.settings.find((x) => x.key === 'doomMax').value, 21);
+  assert.strictEqual(v.tunedFor, 10);
+  act('start');
+  assert.strictEqual(g.doomMax, 21);
+  assert.strictEqual(g.t('thirstFull'), 12 * 60000);
+  g.phase = 'over'; act('lobby');
+  act('setting', { key: 'doomMax', value: null });
+  assert.strictEqual(g.viewFor(host.secret, T0).settings.find((x) => x.key === 'doomMax').value, null);
+  act('setting', { key: 'turnCooldown', value: 3 });
+  act('resetSettings');
+  assert.deepStrictEqual(g.overrides, {});
+});
+
+test('settings: changing the preset clears host changes', () => {
+  const g = new Game('6', T0);
+  const host = g.addPlayer('Host', { host: true });
+  g.handle(host.secret, { type: 'setting', key: 'doomMax', value: 9 }, T0);
+  g.handle(host.secret, { type: 'options', preset: 'quick' }, T0);
+  assert.deepStrictEqual(g.overrides, {});
 });
 
 console.log(`\n${passed} passed`);

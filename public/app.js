@@ -255,6 +255,14 @@ function viewLobby(st) {
     <select id="preset" data-opt="preset"${host ? '' : ' disabled'}>${st.presets.map((p) => `<option value="${p.key}"${p.key === st.preset ? ' selected' : ''}>${esc(p.label)}</option>`).join('')}</select>
     <label for="square">Town square (where the bell calls people)</label>
     <select id="square" data-opt="townSquare"${host ? '' : ' disabled'}>${st.siteNames.map((_, i) => `<option value="${i + 1}"${i + 1 === st.townSquare ? ' selected' : ''}>${esc(siteName(i + 1))}</option>`).join('')}</select>
+    <details class="adv"${S.advOpen ? ' open' : ''}>
+      <summary>Advanced settings</summary>
+      <p class="small muted">Recommended for ${st.tunedFor} players: tuned so the humans win about half the time. They update as people join, until you change them.${host ? ' Clear a box to go back to the recommended value.' : ''}</p>
+      ${st.settings.map((x) => `<div class="setting"><label for="set-${x.key}">${esc(x.label)} <span class="unit">(${esc(x.unit)})</span></label>
+        <input id="set-${x.key}" type="number" inputmode="decimal" data-setting="${x.key}" min="${x.min}" max="${x.max}" step="${x.step}" value="${x.value ?? ''}" placeholder="${x.recommended}"${host ? '' : ' disabled'}>
+        ${x.value != null ? `<span class="small muted">changed · recommended ${x.recommended}</span>` : ''}</div>`).join('')}
+      ${host && st.settings.some((x) => x.value != null) ? '<button class="ghost" data-act="resetSettings">Reset all to recommended</button>' : ''}
+    </details>
     <h3 style="color:var(--muted)">Sites</h3>
     <p class="small muted">${host ? 'Name each site after where its card is. These are the same QR cards as False Colours.' : 'Where each site is.'}</p>
     <div class="grid2">${sites}</div>
@@ -943,6 +951,7 @@ document.addEventListener('click', async (e) => {
     case 'closeScan': return closeScanner();
     case 'dscan': { const j = await act('debugScan', { site: Number(b.dataset.site) }); if (j && j.reply) openTask(j.reply); return; }
     case 'dgroup': return act('debugGroup', { groupType: b.dataset.type });
+    case 'resetSettings': return act('resetSettings');
     case 'dcmd': return act('debugCmd', { cmd: b.dataset.cmd, id: b.dataset.id, ok: !!b.dataset.ok, value: b.dataset.value, n: b.dataset.n });
     case 'playAs': {
       const j = await act('debugAs', { id: b.dataset.id });
@@ -987,9 +996,12 @@ document.addEventListener('click', async (e) => {
   }
 });
 
+document.addEventListener('toggle', (e) => { if (e.target.classList && e.target.classList.contains('adv')) S.advOpen = e.target.open; }, true);
+
 document.addEventListener('change', (e) => {
   const el = e.target;
   if (el.dataset.sitename) return act('siteName', { site: Number(el.dataset.sitename), name: el.value });
+  if (el.dataset.setting) return act('setting', { key: el.dataset.setting, value: el.value === '' ? null : Number(el.value) });
   if (el.dataset.opt) return act('options', { [el.dataset.opt]: el.value });
   if (el.dataset.act === 'debug') return act('debug', { on: el.checked });
   if (el.dataset.act === 'fast') return act('options', { fast: el.checked });
