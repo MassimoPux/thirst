@@ -6,7 +6,7 @@
 // Render puts its own loading page in front of a sleeping free server. Our server
 // tags every real response with an X-Thirst header, so anything without it (Render's
 // page, an error, a timeout) is never saved, and the saved app is shown instead.
-const CACHE = 'thirst-shell-v1';
+const CACHE = 'thirst-shell-v2';
 const NETWORK_TIMEOUT_MS = 3500;
 
 self.addEventListener('install', () => self.skipWaiting());
