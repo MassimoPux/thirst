@@ -502,6 +502,7 @@ test('debug: only the host, only in debug', () => {
 
 test('debug: shortcuts', () => {
   const { g, bots, act } = debugGame(6);
+  act('debugAuto', { on: false }); // stop bots leeching on their own mid-test
   act('start');
   const vamp = [...g.players.values()].find((p) => p.team === 'vampires');
   const human = [...g.players.values()].find((p) => p.team === 'humans' && p.bot);
@@ -535,6 +536,55 @@ test('debug: a bot can be told to do a task, and autopilot can be switched off',
   const done = [...g.players.values()].reduce((s, p) => s + p.completed + p.failed, 0);
   g.tickBots(T0 + 60000);
   assert.strictEqual([...g.players.values()].reduce((s, p) => s + p.completed + p.failed, 0), done, 'idle bots do nothing on their own');
+});
+
+// ---------- leeching is silent; temperatures are private ----------
+test('the leeched player is not told', () => {
+  const { g, vamp, humans } = setup();
+  const t = T0 + PRESETS.standard.leechFirst;
+  g.tick(t);
+  g.leechStart(vamp, humans[0].id, t + 100);
+  g.leechEnd(vamp, t + 100 + PRESETS.standard.leechHold);
+  assert.ok(!g.events.some((e) => e.to && e.to.includes(humans[0].id)), 'no private message to the victim');
+  const sv = [...g.sessions].find(([, id]) => id === humans[0].id)[0];
+  const v = g.viewFor(sv, t + 200 + PRESETS.standard.leechHold);
+  assert.ok(v.me.temp < 36.2, 'but their own temperature shows the chill');
+});
+
+test('temperatures are private: you see only your own', () => {
+  const { g, humans } = setup();
+  const sv = [...g.sessions].find(([, id]) => id === humans[0].id)[0];
+  const v = g.viewFor(sv, T0);
+  assert.ok(typeof v.me.temp === 'number');
+  assert.ok(v.players.every((q) => q.id === humans[0].id || q.temp === undefined));
+});
+
+test('asking: a shared reading goes only to the asker', () => {
+  const { g, humans } = setup(7);
+  const [a, b, c] = humans;
+  const r = g.askTemp(a, b.id, T0);
+  assert.throws(() => g.askTemp(a, c.id, T0 + 100), GameError, 'one request at a time');
+  g.answerTemp(b, r.id, true, T0 + 1000);
+  assert.ok(a.readings[b.id] && typeof a.readings[b.id].temp === 'number');
+  const sa = [...g.sessions].find(([, id]) => id === a.id)[0];
+  const sc = [...g.sessions].find(([, id]) => id === c.id)[0];
+  assert.ok(g.viewFor(sa, T0 + 1100).players.find((q) => q.id === b.id).reading);
+  assert.ok(!g.viewFor(sc, T0 + 1100).players.find((q) => q.id === b.id).reading);
+  assert.ok(!g.events.some((e) => e.pub && e.kind === 'declined'));
+});
+
+test('asking: cooldown, refusals and silence are announced', () => {
+  const { g, humans } = setup(7);
+  const [a, b, c] = humans;
+  const r = g.askTemp(a, b.id, T0);
+  g.answerTemp(b, r.id, false, T0 + 1000);
+  assert.ok(g.events.filter((e) => e.pub && e.kind === 'declined').pop().text.includes(b.name));
+  assert.throws(() => g.askTemp(a, c.id, T0 + 2000), /ask again/);
+  const r2 = g.askTemp(a, c.id, T0 + PRESETS.standard.tempAskCooldown);
+  g.tick(r2.expiresAt);
+  const e = g.events.filter((x) => x.pub && x.kind === 'declined').pop();
+  assert.ok(e.text.includes(c.name) && e.text.includes('ignored'));
+  assert.strictEqual(g.tempRequests.length, 0);
 });
 
 console.log(`\n${passed} passed`);

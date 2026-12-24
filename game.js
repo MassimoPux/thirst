@@ -26,6 +26,7 @@ const PRESETS = {
     soloTimeout: 3 * MIN,
     collabFirst: 4 * MIN, collabEvery: 4 * MIN, collabTimeout: 3 * MIN,
     doomPerPlayer: 2.5,
+    tempAskCooldown: 45000,    // between temperature requests, per asker
   },
   quick: {
     label: 'Quick (15–20 min)',
@@ -37,6 +38,7 @@ const PRESETS = {
     soloTimeout: 2.5 * MIN,
     collabFirst: 2.5 * MIN, collabEvery: 2.5 * MIN, collabTimeout: 2 * MIN,
     doomPerPlayer: 2,
+    tempAskCooldown: 30000,
   },
 };
 // Debug "fast timers" divide every timer by this, except the leech hold.
@@ -49,6 +51,7 @@ const FIXED = {
   collabMin: 3, collabMax: 4,
   priestCooldownFactor: 2,  // Priest waits this many bite windows between blessings
   bellCooldown: 30000,
+  tempRequestLife: 20000,   // an unanswered temperature request counts as declined
   garlicShare: 0.25,        // share of solo tasks that use garlic
   startingTasks: 2,
 };
@@ -121,6 +124,8 @@ class Game {
     this.nextCollabAt = 0;
     this.nextLeechAt = 0;
     this.nextTempAt = 0;
+    this.tempRequests = [];   // { id, from, to, at, expiresAt }
+    this.nextReqId = 1;
     this.result = null;
   }
 
@@ -168,6 +173,8 @@ class Game {
       completed: 0, failed: 0,
       tempSeed: rand() * 1000, botNextAt: 0,
       controlled: false,             // debug: the host is playing as this bot
+      tempAskAt: 0,                  // last temperature request this player sent
+      readings: {},                  // player id -> { temp, at } shared with this player
     });
   }
 
@@ -599,7 +606,7 @@ class Game {
     p.lastLeechTarget = q.id;
     p.leech = null;
     q.leechedUntil = now + this.t('leechedFor');
-    this.tell(now, q.id, 'You feel faint and cold. You were leeched by a vampire.', 'leeched');
+    // The victim is not told. They can only notice by their own temperature dropping.
     this.tell(now, p.id, `You leeched ${q.name}. Your thirst is held back for a while.`, 'msg');
     this.event(now, 'note', `${p.name} leeched ${q.name}.`, false);
   }
@@ -692,6 +699,57 @@ class Game {
     this.event(now, 'bell', `${p.name} rang the town bell. Gather at ${this.label(this.townSquare)}.`, true);
   }
 
+  // ---------- temperature requests ----------
+  //
+  // Temperatures are private. Anyone can ask someone to share theirs; only the
+  // asker sees the reading. Declining, or not answering in time, is announced.
+
+  askTemp(p, targetId, now) {
+    this.requireLiving(p);
+    const q = this.get(targetId);
+    if (!q || !q.alive || q.id === p.id) fail('Pick a living player.');
+    const ready = p.tempAskAt + this.t('tempAskCooldown');
+    if (p.tempAskAt && now < ready) fail(`You can ask again in ${Math.ceil((ready - now) / 1000)}s.`);
+    if (this.tempRequests.some((r) => r.from === p.id)) fail('You are already waiting on an answer.');
+    p.tempAskAt = now;
+    const r = { id: this.nextReqId++, from: p.id, to: q.id, at: now, expiresAt: now + FIXED.tempRequestLife, botAt: now + 2000 + rint(4000) };
+    this.tempRequests.push(r);
+    this.event(now, 'note', `${p.name} asked ${q.name} for their temperature.`, false);
+    return r;
+  }
+
+  answerTemp(q, reqId, accept, now) {
+    this.requireLiving(q);
+    const r = this.tempRequests.find((x) => x.id === Number(reqId) && x.to === q.id);
+    if (!r) fail('That request has gone.');
+    this.tempRequests = this.tempRequests.filter((x) => x !== r);
+    const p = this.get(r.from);
+    if (!p || !p.alive) return;
+    if (accept) {
+      const temp = this.tempOf(q, now);
+      p.readings[q.id] = { temp, at: now };
+      this.tell(now, p.id, `${q.name} shared their temperature: ${temp.toFixed(1)}°.`, 'temp');
+      this.event(now, 'note', `${q.name} shared their temperature with ${p.name} (${temp.toFixed(1)}°).`, false);
+    } else {
+      this.event(now, 'declined', `${q.name} refused to share their temperature with ${p.name}.`, true);
+    }
+  }
+
+  expireTempRequests(now) {
+    let changed = false;
+    for (const r of [...this.tempRequests]) {
+      const p = this.get(r.from);
+      const q = this.get(r.to);
+      if (!p || !q || !p.alive || !q.alive) { this.tempRequests = this.tempRequests.filter((x) => x !== r); changed = true; continue; }
+      if (now >= r.expiresAt) {
+        this.tempRequests = this.tempRequests.filter((x) => x !== r);
+        this.event(now, 'declined', `${q.name} ignored ${p.name}'s request for their temperature.`, true);
+        changed = true;
+      }
+    }
+    return changed;
+  }
+
   // ---------- win and end ----------
 
   checkWin(now) {
@@ -715,6 +773,8 @@ class Game {
   tick(now) {
     if (this.phase !== 'running') return false;
     let changed = false;
+
+    if (this.expireTempRequests(now)) changed = true;
 
     // Bites take effect.
     for (const p of this.living()) {
@@ -784,6 +844,16 @@ class Game {
   // Simple bots for testing alone.
   tickBots(now) {
     let changed = false;
+    // Bots answer temperature requests even with autopilot off: humans share, and
+    // vampires share early on but tend to refuse once they run cold.
+    for (const r of [...this.tempRequests]) {
+      const b = this.get(r.to);
+      if (!b || !b.bot || b.controlled || now < r.botAt) continue;
+      let share = true;
+      if (b.team === 'vampires') { this.updateThirst(b, now); share = stageOf(b.thirst) < 2 || rand() < 0.3; }
+      this.answerTemp(b, r.id, share, now);
+      changed = true;
+    }
     for (const b of this.living().filter((q) => q.bot && !q.controlled)) {
       // Group tasks: bots play their part even with autopilot off.
       const task = b.taskId && this.tasks.get(b.taskId);
@@ -793,6 +863,10 @@ class Game {
         continue;
       }
       if (!this.botsAuto) continue; // everything below is the bot's own initiative
+      if (rand() < 0.01 && now >= b.tempAskAt + this.t('tempAskCooldown') && !this.tempRequests.some((r) => r.from === b.id)) {
+        const others = this.living().filter((q) => q.id !== b.id);
+        if (others.length) { this.askTemp(b, pick(others).id, now); changed = true; }
+      }
       if (b.leech && rand() < 0.15) {
         const targets = this.humans().filter((q) => q.id !== b.lastLeechTarget);
         if (targets.length) { const q = pick(targets); this.leechStart(b, q.id, now); b.leech.holdStart = now - 20000; this.leechEnd(b, now); changed = true; }
@@ -943,6 +1017,8 @@ class Game {
       case 'cure': this.cure(p, a.target, now); return { broadcast: true };
       case 'stake': this.stake(p, a.target, now); return { broadcast: true };
       case 'bell': this.ringBell(p, now); return { broadcast: true };
+      case 'askTemp': this.askTemp(p, a.target, now); return { broadcast: true };
+      case 'answerTemp': this.answerTemp(p, a.id, !!a.accept, now); return { broadcast: true };
       default: fail('Unknown action.');
     }
   }
@@ -997,7 +1073,9 @@ class Game {
     const everything = !p.alive || this.phase === 'over' || (this.debug && isHost);
     const players = [...this.players.values()].map((q) => {
       const o = { id: q.id, name: q.name, alive: q.alive, bot: q.bot || undefined };
-      if (q.alive && this.phase === 'running') o.temp = this.tempOf(q, now);
+      // Temperatures are private: you see your own, and everything if you are dead or the debug host.
+      if (q.alive && this.phase === 'running' && (everything || q.id === p.id)) o.temp = this.tempOf(q, now);
+      if (!everything && p.readings[q.id] && q.alive) o.reading = p.readings[q.id];
       if (!q.alive) { o.role = this.roleLabel(q); o.cause = q.cause; }
       if (everything) {
         this.updateThirst(q, now);
@@ -1034,6 +1112,10 @@ class Game {
       stakes: p.stakes, completed: p.completed,
       bitten: p.bitten ? { turnsAt: p.bitten.turnsAt } : null,
       bellReadyAt: p.bellAt + FIXED.bellCooldown,
+      temp: this.tempOf(p, now),
+      askReadyAt: p.tempAskAt ? p.tempAskAt + this.t('tempAskCooldown') : 0,
+      asking: (this.tempRequests.find((r) => r.from === p.id) || {}).to || null,
+      requests: this.tempRequests.filter((r) => r.to === p.id).map((r) => ({ id: r.id, from: this.get(r.from)?.name, expiresAt: r.expiresAt })),
     };
     if (p.team === 'vampires') {
       Object.assign(me, {

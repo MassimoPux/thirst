@@ -58,8 +58,9 @@ Bots tell you what they'd say out loud in group tasks, such as their grave mark 
 
 - **Roles:** one Vampire, one Hunter (starts with a stake), one Priest, everyone else Human.
 - **Wins:** humans win when no vampires or bitten players are left. Vampires win at parity (bitten players count as human) or when the doom meter fills.
-- **Thirst** rises constantly. Symptoms by stage: falling body temperature (shown on every player card), corrupted task inputs, and garlic tasks they can't do.
-- **Leech events** come privately at intervals. The vampire picks anyone and holds for 12 s (10 s on Quick) to pause their thirst. The victim is told, and runs cold for a while. No leeching the same person twice in a row.
+- **Thirst** rises constantly. Symptoms by stage: falling body temperature, corrupted task inputs, and garlic tasks they can't do.
+- **Body temperature is private.** You always see your own. To see someone else's, tap **Ask** next to their name; if they share, only you see the reading. Refusing, or not answering within 20 s, is announced to everyone. One request at a time, then a cooldown (45 s Standard, 30 s Quick). Readings can be lied about, so a reading you heard second-hand is only as good as the person telling you.
+- **Leech events** come privately at intervals. The vampire picks anyone and holds for 12 s (10 s on Quick) to pause their thirst. The victim is not told: they can only notice by their own temperature dropping for a while. No leeching the same person twice in a row.
 - **Turning** has a long cooldown. The bitten player is told, but not by whom, and turns when the bite window ends unless the Priest blesses them. Turning raises the sire's thirst by 10%.
 - **Stakes:** staking a vampire or a bitten player kills only them. Staking an innocent kills both. Vampires can use stakes too. Roles are revealed on death.
 - **Solo tasks** spawn at random sites: Trace the Wards (memory), Count the Vigil (counting), Light the Icon Lamps (speed), Draw from the Holy Well (timing; leaves you cold) and Braid the Garlic (vampires can't). A second player who scans watches instead. A failed task names the doer publicly. Failed or expired tasks add 1 doom.

@@ -134,6 +134,10 @@ function setConn(ok) {
 
 // Public news and private messages pop up as toasts.
 function handleNews(st, first) {
+  const reqs = (st.me && st.me.requests) || [];
+  const newReq = reqs.find((r) => !(S.seenReqs || []).includes(r.id));
+  if (newReq && !first) { toast(`${newReq.from} asks for your temperature.`, 'good'); buzz([80, 60, 80]); }
+  S.seenReqs = reqs.map((r) => r.id);
   const feed = st.feed || [];
   const inbox = st.inbox || [];
   const maxF = feed.reduce((m, e) => Math.max(m, e.id), 0);
@@ -148,6 +152,7 @@ function handleNews(st, first) {
     else if (e.kind === 'collab') { toast(e.text, 'info'); Sound.play('groupCall'); }
     else if (e.kind === 'collabdone') { toast(e.text, 'info'); Sound.play('groupDone'); }
     else if (e.kind === 'start') Sound.play('nightFalls');
+    else if (e.kind === 'declined') toast(e.text, 'error');
   }
   // Private messages: a plain pop-up that gives nothing away; the text is behind the role tap.
   // They never make a sound, since anyone nearby could hear it.
@@ -304,6 +309,12 @@ function tempHtml(p) {
   return `<span class="temp${p.temp < 36.2 ? ' cold' : ''}">${p.temp.toFixed(1)}°</span>`;
 }
 
+// A reading someone shared with you: the temperature and how long ago.
+function readingHtml(r) {
+  const ago = Math.max(0, Math.round((now() - r.at) / 60000));
+  return `<span class="temp${r.temp < 36.2 ? ' cold' : ''}">${r.temp.toFixed(1)}°</span> <span class="small muted">${ago ? `${ago}m ago` : 'just now'}</span>`;
+}
+
 function taskRows(st, showDoer = false) {
   if (!st.tasks.length) return '<p class="muted small">No tasks right now.</p>';
   return `<ul class="list tasks">${st.tasks.map((t) => `<li>
@@ -335,9 +346,24 @@ function viewHome(st) {
   if (S.showRole && me.bitten) {
     alert += `<div class="card blood"><b>You have been bitten.</b> You turn in ${cd(me.bitten.turnsAt)} unless the Priest blesses you.</div>`;
   }
-  const playerRows = st.players.map((p) => `<li class="${p.alive ? '' : 'dead'}">
+  const canAsk = !me.asking && t >= me.askReadyAt;
+  const playerRows = st.players.map((p) => {
+    let right = '';
+    if (p.alive && p.id === me.id) right = tempHtml({ temp: me.temp });
+    else if (p.alive && p.temp != null) right = tempHtml(p); // debug host sees everyone
+    else if (p.alive) {
+      right = `${p.reading ? readingHtml(p.reading) + ' ' : ''}${me.asking === p.id
+        ? '<span class="small muted">asking…</span>'
+        : `<button class="small ghost ask" data-act="askTemp" data-id="${p.id}" ${canAsk ? '' : 'disabled'}>Ask</button>`}`;
+    }
+    return `<li class="${p.alive ? '' : 'dead'}">
     <span class="nm">${esc(p.name)}${p.id === me.id ? ' <span class="chip">you</span>' : ''}${p.role ? ` <span class="small muted">${esc(p.role)}</span>` : ''}</span>
-    ${p.alive ? tempHtml(p) : ''}</li>`).join('');
+    <span>${right}</span></li>`;
+  }).join('');
+  const requests = (me.requests || []).map((r) => `<div class="card dark request">
+    <b>${esc(r.from)}</b> asks for your temperature. <span class="small muted">${cd(r.expiresAt)}</span>
+    <p class="small muted" style="margin:4px 0 8px">If you refuse or don't answer, everyone is told.</p>
+    <div class="row"><button data-act="answerTemp" data-id="${r.id}" data-accept="1">Share</button><button class="ghost" data-act="answerTemp" data-id="${r.id}">Refuse</button></div></div>`).join('');
   const debug = st.debug && st.isHost ? viewDebug(st) : '';
   return `
   <div class="topbar">
@@ -345,13 +371,14 @@ function viewHome(st) {
     <div class="small muted" style="text-align:right"><button class="small ghost mute" data-act="mute" aria-label="Sound on or off">${Sound.isMuted() ? '🔇' : '🔊'}</button><br>Night <span class="mono" data-up="${st.startedAt}">${mmss(t - st.startedAt)}</span></div>
   </div>
   ${doomHtml(st)}
+  ${requests}
   ${alert}
   ${st.task && !S.taskOpen ? `<button class="danger" data-act="reopenTask">Return to ${esc(st.task.name)} at ${esc(st.task.siteName)}</button>` : ''}
   <button class="big" data-act="scan">Scan a site</button>
   ${roleCard(st)}
   <div class="card dark"><h3 style="margin-top:0">Tasks</h3>${taskRows(st)}</div>
   <div class="card dark"><h3 style="margin-top:0">Townsfolk</h3><ul class="list">${playerRows}</ul>
-    <p class="small muted">Body temperature updates live.</p></div>
+    <p class="small muted">Your temperature is private. Ask someone to share theirs: only you will see it.${!canAsk && !me.asking && me.askReadyAt > t ? ` You can ask again in ${cd(me.askReadyAt)}.` : ''}</p></div>
   <button class="ghost" data-act="bell" ${t < me.bellReadyAt ? 'disabled' : ''}>🔔 Ring the town bell</button>
   <div class="card dark"><h3 style="margin-top:0">News</h3>${feedRows(st.feed.slice(-30))}</div>
   ${debug}`;
@@ -948,6 +975,8 @@ document.addEventListener('click', async (e) => {
     case 'titheN': S.titheN = Number(b.dataset.n); return renderTask();
     case 'titheGive': return groupAct({ amount: S.titheN });
     case 'bell': return act('bell');
+    case 'askTemp': return act('askTemp', { target: b.dataset.id });
+    case 'answerTemp': return act('answerTemp', { id: Number(b.dataset.id), accept: !!b.dataset.accept });
     case 'closeSheet': if (S.hold && S.hold.start) act('leechCancel', {}, true); S.hold = null; return closeSheet();
     case 'leechPick': return openSheet('leech');
     case 'pick': return openSheet(b.dataset.kind);
