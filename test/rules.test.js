@@ -30,9 +30,9 @@ test('roles: one vampire, one hunter with a stake, one priest', () => {
 });
 
 test('doom meter scales with players and preset', () => {
-  assert.strictEqual(setup(9).g.doomMax, 23);
-  assert.strictEqual(setup(9, 'quick').g.doomMax, 18);
-  assert.strictEqual(setup(6).g.doomMax, 15);
+  assert.strictEqual(setup(9).g.doomMax, 13);
+  assert.strictEqual(setup(9, 'quick').g.doomMax, 10);
+  assert.strictEqual(setup(6).g.doomMax, 8);
 });
 
 test('needs 5 players outside debug mode', () => {
@@ -43,10 +43,21 @@ test('needs 5 players outside debug mode', () => {
 
 test('thirst rises to 100% over the preset time and stops at 100', () => {
   const { g, vamp } = setup();
-  g.updateThirst(vamp, T0 + PRESETS.standard.thirstFull / 2);
+  const full = PRESETS.standard.thirstFull * PRESETS.standard.starterSlow; // the starting vampire is slower
+  g.updateThirst(vamp, T0 + full / 2);
   assert.ok(Math.abs(vamp.thirst - 50) < 0.01);
-  g.updateThirst(vamp, T0 + PRESETS.standard.thirstFull * 2);
+  g.updateThirst(vamp, T0 + full * 2);
   assert.strictEqual(vamp.thirst, 100);
+});
+
+test('turned vampires thirst at the normal rate, faster than the starting vampire', () => {
+  const { g, vamp, humans } = setup();
+  const t = T0 + PRESETS.standard.turnCooldown;
+  g.bite(vamp, humans[0].id, t);
+  const turnAt = t + PRESETS.standard.biteWindow;
+  g.tick(turnAt);
+  g.updateThirst(humans[0], turnAt + PRESETS.standard.thirstFull / 2);
+  assert.ok(Math.abs(humans[0].thirst - 50) < 0.01);
 });
 
 test('turning has a cooldown, then the bite takes effect after the window', () => {
@@ -154,7 +165,7 @@ test('missed leech events close', () => {
 
 test('vampires run cold as thirst rises', () => {
   const { g, vamp } = setup();
-  const t = T0 + PRESETS.standard.thirstFull;
+  const t = T0 + PRESETS.standard.thirstFull * PRESETS.standard.starterSlow;
   assert.ok(g.tempOf(vamp, t) < 34);
 });
 

@@ -17,27 +17,29 @@ const MIN = 60000;
 // Timers for each lobby preset. Everything is in milliseconds.
 const PRESETS = {
   standard: {
-    label: 'Standard (25–30 min)',
-    thirstFull: 16 * MIN,      // 0 → 100% thirst with no pauses
+    label: 'Standard (about 20 min)',
+    thirstFull: 24 * MIN,      // 0 → 100% thirst with no pauses
+    starterSlow: 1.5,          // the starting vampire thirsts this many times more slowly
     leechFirst: 3 * MIN, leechEvery: 4 * MIN, leechLimit: 45000, leechHold: 12000,
     leechPause: 90000, leechedFor: 75000,
     turnCooldown: 8 * MIN, biteWindow: 90000, sireJump: 10,
     soloEvery: 3 * MIN,        // per living player
     soloTimeout: 3 * MIN,
-    collabFirst: 4 * MIN, collabEvery: 4 * MIN, collabTimeout: 3 * MIN,
-    doomPerPlayer: 2.5,
+    collabFirst: 4 * MIN, collabEvery: 6 * MIN, collabTimeout: 3 * MIN,
+    doomPerPlayer: 1.4,
     tempAskCooldown: 45000,    // between temperature requests, per asker
   },
   quick: {
-    label: 'Quick (15–20 min)',
-    thirstFull: 10 * MIN,
+    label: 'Quick (about 12 min)',
+    thirstFull: 15 * MIN,
+    starterSlow: 1.25,
     leechFirst: 2 * MIN, leechEvery: 2.5 * MIN, leechLimit: 30000, leechHold: 10000,
     leechPause: 55000, leechedFor: 50000,
     turnCooldown: 5 * MIN, biteWindow: 60000, sireJump: 10,
     soloEvery: 2.5 * MIN,
     soloTimeout: 2.5 * MIN,
-    collabFirst: 2.5 * MIN, collabEvery: 2.5 * MIN, collabTimeout: 2 * MIN,
-    doomPerPlayer: 2,
+    collabFirst: 2.5 * MIN, collabEvery: 3.75 * MIN, collabTimeout: 2 * MIN,
+    doomPerPlayer: 1.1,
     tempAskCooldown: 30000,
   },
 };
@@ -133,7 +135,7 @@ class Game {
 
   t(key) {
     const v = PRESETS[this.preset][key];
-    if (!this.fast || key === 'leechHold' || key === 'doomPerPlayer' || key === 'sireJump') return v;
+    if (!this.fast || key === 'leechHold' || key === 'doomPerPlayer' || key === 'sireJump' || key === 'starterSlow') return v;
     return v / FAST;
   }
 
@@ -287,7 +289,10 @@ class Game {
     if (p.team !== 'vampires' || !p.alive) return;
     const from = Math.max(p.thirstAt, Math.min(now, p.pausedUntil));
     const active = Math.max(0, now - from);
-    p.thirst = Math.min(100, p.thirst + active * 100 / this.t('thirstFull'));
+    // The starting vampire (the only one whose role is 'vampire') thirsts more slowly,
+    // so they have time to pass the torch before they are found.
+    const slow = p.role === 'vampire' ? this.t('starterSlow') : 1;
+    p.thirst = Math.min(100, p.thirst + active * 100 / this.t('thirstFull') / slow);
     p.thirstAt = now;
   }
 
