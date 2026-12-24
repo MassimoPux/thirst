@@ -43,7 +43,7 @@ No dependencies: plain Node.js (18+). Deploy to Render as a Web Service with `re
 ## Setting up a game
 
 1. Use the same 10 QR cards as False Colours (Site 1–10). If you need to print them, the host can tap **Print QR cards** in the lobby.
-2. In the lobby, the host names each site after where its card is, picks the town square, and picks a length: **Standard** (about 20 min) or **Quick** (about 12 min).
+2. In the lobby, the host names each site after where its card is, picks the town square, and picks a length: **Standard** (20–30 min) or **Quick** (15–20 min).
 3. Everyone joins with the 4-digit code or the lobby QR.
 4. The host starts the night.
 
@@ -61,7 +61,7 @@ Bots tell you what they'd say out loud in group tasks, such as their grave mark 
 
 - **Roles:** one Vampire, one Hunter (starts with a stake), one Priest, everyone else Human.
 - **Wins:** humans win when no vampires or bitten players are left. Vampires win at parity (bitten players count as human) or when the doom meter fills.
-- **Thirst** rises constantly. The starting vampire thirsts more slowly than anyone they turn (1.5× on Standard, 1.25× on Quick), so they have time to pass the torch. Symptoms by stage: falling body temperature, corrupted task inputs, and garlic tasks they can't do.
+- **Thirst** rises constantly. The starting vampire thirsts more slowly than anyone they turn (1.5× on Standard, 1.4× on Quick), so they have time to pass the torch. Symptoms by stage: falling body temperature, corrupted task inputs, and garlic tasks they can't do.
 - **Body temperature is private.** You always see your own. To see someone else's, tap **Ask** next to their name; if they share, only you see the reading. Refusing, or not answering within 20 s, is announced to everyone. One request at a time, then a cooldown (45 s Standard, 30 s Quick). Readings can be lied about, so a reading you heard second-hand is only as good as the person telling you.
 - **Leech events** come privately at intervals. The vampire picks anyone and holds for 12 s (10 s on Quick) to pause their thirst. The victim is not told: they can only notice by their own temperature dropping for a while. No leeching the same person twice in a row.
 - **Turning** has a long cooldown. The bitten player is told, but not by whom, and turns when the bite window ends unless the Priest blesses them. Turning raises the sire's thirst by 10%.

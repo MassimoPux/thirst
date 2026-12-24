@@ -17,29 +17,29 @@ const MIN = 60000;
 // Timers for each lobby preset. Everything is in milliseconds.
 const PRESETS = {
   standard: {
-    label: 'Standard (about 20 min)',
-    thirstFull: 24 * MIN,      // 0 → 100% thirst with no pauses
+    label: 'Standard (20–30 min)',
+    thirstFull: 31 * MIN,      // 0 → 100% thirst with no pauses
     starterSlow: 1.5,          // the starting vampire thirsts this many times more slowly
-    leechFirst: 3 * MIN, leechEvery: 4 * MIN, leechLimit: 45000, leechHold: 12000,
-    leechPause: 90000, leechedFor: 75000,
-    turnCooldown: 8 * MIN, biteWindow: 90000, sireJump: 10,
+    leechFirst: 4 * MIN, leechEvery: 5 * MIN, leechLimit: 45000, leechHold: 12000,
+    leechPause: 2 * MIN, leechedFor: 75000,
+    turnCooldown: 10 * MIN, biteWindow: 90000, sireJump: 10,
     soloEvery: 3 * MIN,        // per living player
     soloTimeout: 3 * MIN,
-    collabFirst: 4 * MIN, collabEvery: 6 * MIN, collabTimeout: 3 * MIN,
-    doomPerPlayer: 1.4,
+    collabFirst: 5 * MIN, collabEvery: 8 * MIN, collabTimeout: 3 * MIN,
+    doomPerPlayer: 1.7,
     tempAskCooldown: 45000,    // between temperature requests, per asker
   },
   quick: {
-    label: 'Quick (about 12 min)',
-    thirstFull: 15 * MIN,
-    starterSlow: 1.25,
-    leechFirst: 2 * MIN, leechEvery: 2.5 * MIN, leechLimit: 30000, leechHold: 10000,
-    leechPause: 55000, leechedFor: 50000,
-    turnCooldown: 5 * MIN, biteWindow: 60000, sireJump: 10,
+    label: 'Quick (15–20 min)',
+    thirstFull: 21 * MIN,
+    starterSlow: 1.4,
+    leechFirst: 3 * MIN, leechEvery: 3.5 * MIN, leechLimit: 30000, leechHold: 10000,
+    leechPause: 75000, leechedFor: 50000,
+    turnCooldown: 7 * MIN, biteWindow: 60000, sireJump: 10,
     soloEvery: 2.5 * MIN,
     soloTimeout: 2.5 * MIN,
-    collabFirst: 2.5 * MIN, collabEvery: 3.75 * MIN, collabTimeout: 2 * MIN,
-    doomPerPlayer: 1.1,
+    collabFirst: 3.5 * MIN, collabEvery: 5 * MIN, collabTimeout: 2 * MIN,
+    doomPerPlayer: 1.5,
     tempAskCooldown: 30000,
   },
 };

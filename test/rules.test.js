@@ -30,9 +30,9 @@ test('roles: one vampire, one hunter with a stake, one priest', () => {
 });
 
 test('doom meter scales with players and preset', () => {
-  assert.strictEqual(setup(9).g.doomMax, 13);
-  assert.strictEqual(setup(9, 'quick').g.doomMax, 10);
-  assert.strictEqual(setup(6).g.doomMax, 8);
+  assert.strictEqual(setup(9).g.doomMax, 15);
+  assert.strictEqual(setup(9, 'quick').g.doomMax, 14);
+  assert.strictEqual(setup(6).g.doomMax, 10);
 });
 
 test('needs 5 players outside debug mode', () => {

@@ -57,7 +57,7 @@ async function view(game, secret) {
     assert.ok(views.every((v) => v.phase === 'running' && v.me.role), 'everyone has a role');
     assert.strictEqual(views.filter((v) => v.me.team === 'vampires').length, 1);
     assert.ok(views.every((v) => v.players.every((p) => p.role === undefined)), 'no one sees other roles');
-    assert.strictEqual(views[0].doomMax, 7); // 6 players × 1.1 on Quick
+    assert.strictEqual(views[0].doomMax, 9); // 6 players × 1.5 on Quick
     assert.strictEqual(views[0].siteNames[0], 'Kitchen');
 
     // Scan a site that has a task, using the printed card's text.
