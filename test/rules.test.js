@@ -633,4 +633,38 @@ test('settings: changing the preset clears host changes', () => {
   assert.deepStrictEqual(g.overrides, {});
 });
 
+test('sites: 10 by default, host can use up to 30', () => {
+  const g = new Game('S', T0);
+  const host = g.addPlayer('Host', { host: true });
+  const v = () => g.viewFor(host.secret, T0);
+  assert.strictEqual(SITE_CODES.length, 30);
+  assert.strictEqual(v().siteNames.length, 10);
+  assert.strictEqual(g.printCards().sites.length, 10);
+  assert.throws(() => g.handle(host.secret, { type: 'siteName', site: 11, name: 'Attic' }, T0), GameError);
+  g.handle(host.secret, { type: 'options', townSquare: 4 }, T0);
+  g.handle(host.secret, { type: 'options', sites: '30' }, T0);
+  assert.strictEqual(v().siteNames.length, 30);
+  assert.strictEqual(g.printCards().sites[29].code, 'SJMKQTUM');
+  g.handle(host.secret, { type: 'siteName', site: 30, name: 'Attic' }, T0);
+  assert.strictEqual(v().siteNames[29], 'Attic');
+  assert.throws(() => g.handle(host.secret, { type: 'options', sites: 31 }, T0), GameError);
+  assert.throws(() => g.handle(host.secret, { type: 'options', sites: 4 }, T0), GameError);
+  g.handle(host.secret, { type: 'options', sites: 8 }, T0);
+  assert.strictEqual(g.townSquare, 4);
+  g.handle(host.secret, { type: 'options', townSquare: 8 }, T0);
+  g.handle(host.secret, { type: 'options', sites: 6 }, T0);
+  assert.strictEqual(g.townSquare, 1);                  // the square was no longer in use
+  assert.strictEqual(g.freeSites().length, 6);
+});
+
+test('sites: a card beyond the sites in use is refused, and tasks spawn across all of them', () => {
+  const { g } = setup(6);
+  assert.throws(() => g.parseCode(QR_PREFIX + SITE_CODES[10]), /isn't in use/);
+  const g2 = new Game('S2', T0);
+  const h = g2.addPlayer('Host', { host: true });
+  g2.handle(h.secret, { type: 'options', sites: 30 }, T0);
+  assert.strictEqual(g2.parseCode('FC:' + SITE_CODES[29]), 30);
+  assert.strictEqual(g2.freeSites().length, 30);
+});
+
 console.log(`\n${passed} passed`);

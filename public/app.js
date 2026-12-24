@@ -253,6 +253,8 @@ function viewLobby(st) {
   <div class="card">
     <label for="preset">Length</label>
     <select id="preset" data-opt="preset"${host ? '' : ' disabled'}>${st.presets.map((p) => `<option value="${p.key}"${p.key === st.preset ? ' selected' : ''}>${esc(p.label)}</option>`).join('')}</select>
+    <label for="sites">Number of sites</label>
+    <select id="sites" data-opt="sites"${host ? '' : ' disabled'}>${Array.from({ length: st.siteLimits[1] - st.siteLimits[0] + 1 }, (_, i) => st.siteLimits[0] + i).map((n) => `<option value="${n}"${n === st.siteCount ? ' selected' : ''}>${n} sites (Site 1–${n})</option>`).join('')}</select>
     <label for="square">Town square (where the bell calls people)</label>
     <select id="square" data-opt="townSquare"${host ? '' : ' disabled'}>${st.siteNames.map((_, i) => `<option value="${i + 1}"${i + 1 === st.townSquare ? ' selected' : ''}>${esc(siteName(i + 1))}</option>`).join('')}</select>
     <details class="adv"${S.advOpen ? ' open' : ''}>
@@ -264,7 +266,7 @@ function viewLobby(st) {
       ${host && st.settings.some((x) => x.value != null) ? '<button class="ghost" data-act="resetSettings">Reset all to recommended</button>' : ''}
     </details>
     <h3 style="color:var(--muted)">Sites</h3>
-    <p class="small muted">${host ? 'Name each site after where its card is. These are the same QR cards as False Colours.' : 'Where each site is.'}</p>
+    <p class="small muted">${host ? 'Name each site after where its card is. These are the same Site 1–30 QR cards as False Colours, Infection and Murder Mystery.' : 'Where each site is.'}</p>
     <div class="grid2">${sites}</div>
   </div>
   ${host ? `
@@ -428,7 +430,7 @@ function roleCard(st) {
 
 function viewDebug(st) {
   const t = now();
-  const sites = Array.from({ length: 10 }, (_, i) => `<button class="small ghost" data-act="dscan" data-site="${i + 1}">${i + 1}</button>`).join(' ');
+  const sites = Array.from({ length: st.siteCount || 10 }, (_, i) => `<button class="small ghost" data-act="dscan" data-site="${i + 1}">${i + 1}</button>`).join(' ');
   const cmd = (c, label, extra = '') => `<button class="small ghost" data-act="dcmd" data-cmd="${c}"${extra}>${label}</button>`;
   const rows = st.players.map((p) => {
     const id = ` data-id="${p.id}"`;

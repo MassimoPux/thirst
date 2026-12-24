@@ -6,11 +6,17 @@
 // Spectators (dead players) see everything.
 const crypto = require('crypto');
 
-// The same printed cards as False Colours: "FC:" + one of these codes.
+// The same printed cards as False Colours, Infection and Murder Mystery: "FC:" + one of
+// these codes. Sites 1–10 are the original False Colours set. The host picks how many to use.
 const SITE_CODES = [
   'S2ZSFHF6', 'SB5TMHSM', 'SYADG7M4', 'S29KT2S3', 'S585KCW6',
   'SZ9GRTQU', 'SR2ZPZ74', 'SBAB8HFH', 'SH7U7VSU', 'SFFM8VPJ',
+  'SX3XQZAK', 'SC3DRYG2', 'SYCAHND5', 'SEZMY5SR', 'SRC9U8A2',
+  'SKNHRJ46', 'SNKH3F6Q', 'S5Y7CP3N', 'SH8S8U6U', 'S25KQJTP',
+  'SZHP59H8', 'S4UYBSSM', 'SQ3AHM66', 'S4C3RWD3', 'S9H4ZGMC',
+  'SYACYQ5Q', 'S5M4UAC8', 'SBH5M8CT', 'SQKGDQXW', 'SJMKQTUM',
 ];
+const SITES_DEFAULT = 10, SITES_MIN = 5;
 const QR_PREFIX = 'FC:';
 
 const MIN = 60000;
@@ -153,6 +159,7 @@ class Game {
     this.startCount = 0;
     this.siteNames = SITE_CODES.map(() => ''); // kept between games
     this.townSquare = 1;
+    this.siteCount = SITES_DEFAULT;          // sites in use: Site 1 up to this one (kept between games)
     this.players = new Map();
     this.sessions = new Map(); // secret -> player id
     this.hostId = null;
@@ -260,16 +267,22 @@ class Game {
   setOptions(o) {
     if (o.preset !== undefined) { if (!PRESETS[o.preset]) fail('Unknown preset.'); if (o.preset !== this.preset) this.overrides = {}; this.preset = o.preset; }
     if (o.fast !== undefined) this.fast = !!o.fast && this.debug;
+    if (o.sites !== undefined) {
+      const n = Math.round(Number(o.sites));
+      if (!(n >= SITES_MIN && n <= SITE_CODES.length)) fail(`Use between ${SITES_MIN} and ${SITE_CODES.length} sites.`);
+      this.siteCount = n;
+      if (this.townSquare > n) this.townSquare = 1;
+    }
     if (o.townSquare !== undefined) {
       const n = Number(o.townSquare);
-      if (!(n >= 1 && n <= SITE_CODES.length)) fail('No such site.');
+      if (!(n >= 1 && n <= this.siteCount)) fail('No such site.');
       this.townSquare = n;
     }
   }
 
   setSiteName(n, name) {
     n = Number(n);
-    if (!(n >= 1 && n <= SITE_CODES.length)) fail('No such site.');
+    if (!(n >= 1 && n <= this.siteCount)) fail('No such site.');
     this.siteNames[n - 1] = String(name || '').trim().replace(/\s+/g, ' ').slice(0, 24);
   }
 
@@ -393,7 +406,7 @@ class Game {
 
   freeSites() {
     const used = new Set([...this.tasks.values()].map((t) => t.site));
-    return SITE_CODES.map((_, i) => i + 1).filter((n) => !used.has(n));
+    return SITE_CODES.slice(0, this.siteCount).map((_, i) => i + 1).filter((n) => !used.has(n));
   }
 
   spawnSolo(now) {
@@ -492,6 +505,7 @@ class Game {
     if (code.startsWith(QR_PREFIX)) code = code.slice(QR_PREFIX.length);
     const idx = SITE_CODES.indexOf(code);
     if (idx < 0) fail('That is not one of the site codes.');
+    if (idx >= this.siteCount) fail(`Site ${idx + 1} isn't in use this game.`);
     return idx + 1;
   }
 
@@ -1141,7 +1155,8 @@ class Game {
     const isHost = p.id === this.hostId;
     const base = {
       game: this.code, phase: this.phase, now, isHost, debug: this.debug, botsAuto: this.botsAuto,
-      siteNames: this.siteNames, townSquare: this.townSquare,
+      siteNames: this.siteNames.slice(0, this.siteCount), siteCount: this.siteCount,
+      siteLimits: [SITES_MIN, SITE_CODES.length], townSquare: this.townSquare,
       preset: this.preset, presetLabel: PRESETS[this.preset].label,
       me: { id: p.id, name: p.name, alive: p.alive },
     };
@@ -1231,7 +1246,7 @@ class Game {
   }
 
   printCards() {
-    return { prefix: QR_PREFIX, sites: SITE_CODES.map((code, i) => ({ n: i + 1, code })) };
+    return { prefix: QR_PREFIX, sites: SITE_CODES.slice(0, this.siteCount).map((code, i) => ({ n: i + 1, code })) };
   }
 }
 
@@ -1558,4 +1573,4 @@ const GROUP = {
 };
 const GROUP_TYPES = Object.keys(GROUP);
 
-module.exports = { Game, GameError, PRESETS, FIXED, SITE_CODES, QR_PREFIX, stageOf, CORRUPT, GROUP, GROUP_TYPES, FLAMES, SIZE_TUNING, SETTINGS };
+module.exports = { Game, GameError, PRESETS, FIXED, SITE_CODES, SITES_DEFAULT, QR_PREFIX, stageOf, CORRUPT, GROUP, GROUP_TYPES, FLAMES, SIZE_TUNING, SETTINGS };

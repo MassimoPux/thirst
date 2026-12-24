@@ -42,8 +42,8 @@ No dependencies: plain Node.js (18+). Deploy to Render as a Web Service with `re
 
 ## Setting up a game
 
-1. Use the same 10 QR cards as False Colours (Site 1–10). If you need to print them, the host can tap **Print QR cards** in the lobby.
-2. In the lobby, the host names each site after where its card is, picks the town square, and picks a length: **Standard** (20–30 min) or **Quick** (15–20 min).
+1. Use the same Site QR cards as False Colours, Infection and Murder Mystery. The game uses 10 sites by default (Site 1–10), and the host can choose anywhere from 5 to 30 in the lobby. If you need to print them, the host can tap **Print QR cards** in the lobby; it prints just the sites in use.
+2. In the lobby, the host picks how many sites to use, names each one after where its card is, picks the town square, and picks a length: **Standard** (20–30 min) or **Quick** (15–20 min).
 3. Everyone joins with the 4-digit code or the lobby QR. The game **auto-balances for the number of players**: the recommended settings (in **Advanced settings**) update as people join, tuned with the simulator so the humans win about half the time at any size from 5 to 12 (12+ uses the 11-player settings). The host can change any of them; a changed value stays until it is cleared or **Reset all to recommended** is tapped. Changing the length preset resets them.
 4. The host starts the night.
 
@@ -53,7 +53,7 @@ No dependencies: plain Node.js (18+). Deploy to Render as a Web Service with `re
 - **Pick roles in the lobby:** for example, make yourself the vampire, or a bot the Priest. Anyone left on "Random role" is dealt as usual.
 - **Play as any bot:** tap **Play as** and your phone takes that bot's seat, so you can do its tasks, leech, bite, stake or ring the bell as that bot. The bot stops acting on its own while you control it. **Back to me** returns you to your own seat.
 - **Shortcuts:** start a leech event now, add a solo task, add doom, set a vampire's thirst (0, 50 or 90%), make a vampire ready to turn, make a bitten player turn now, give anyone a stake, kill anyone, or have a bot do a task and pass or fail it.
-- **Also:** fake scans for Sites 1–10, spawn any group task with two bots already in it, fast timers (×4), and a panel showing everyone's role, thirst and bites, plus the full timeline.
+- **Also:** fake scans for every site in use, spawn any group task with two bots already in it, fast timers (×4), and a panel showing everyone's role, thirst and bites, plus the full timeline.
 
 Bots tell you what they'd say out loud in group tasks, such as their grave mark or the colour of their fire.
 
