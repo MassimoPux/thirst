@@ -40,6 +40,9 @@ const nameOf = (id) => (S.st.players.find((p) => p.id === id) || {}).name || '?'
 
 // ---------- session ----------
 
+function loadHostSess() { try { return JSON.parse(localStorage.getItem('thirst-host-sess')); } catch { return null; } }
+function saveHostSess(s) { S.hostSess = s; try { s ? localStorage.setItem('thirst-host-sess', JSON.stringify(s)) : localStorage.removeItem('thirst-host-sess'); } catch {} }
+
 function loadSess() { try { return JSON.parse(localStorage.getItem('thirst-sess')); } catch { return null; } }
 function saveSess(s) { S.sess = s; try { s ? localStorage.setItem('thirst-sess', JSON.stringify(s)) : localStorage.removeItem('thirst-sess'); } catch {} }
 
@@ -197,6 +200,10 @@ function render() {
   else if (st.spectator) html = viewSpectator(st);
   else if (!st.me.briefed) html = viewBriefing(st);
   else html = viewHome(st);
+  if (S.hostSess && S.sess) {
+    html = `<div class="card blood dbg-banner"><div class="row"><span><b>Debug:</b> you are playing as ${esc(st && st.me ? st.me.name : 'a bot')}</span>
+      <button class="small" style="flex:0 0 auto" data-act="backHost">Back to me</button></div></div>` + html;
+  }
   app.innerHTML = html;
   if (focus) {
     const el = document.getElementById(focus.id);
@@ -233,7 +240,9 @@ function viewLobby(st) {
   </div>
   <div class="card">
     <h3 style="margin-top:0;color:var(--muted)">Players (${st.players.length})</h3>
-    <ul class="list">${st.players.map((p) => `<li><span>${esc(p.name)}${p.host ? ' <span class="chip">host</span>' : ''}${p.bot ? ' <span class="chip">bot</span>' : ''}</span>${host && !p.host ? `<button class="small ghost" data-act="kick" data-id="${p.id}">Remove</button>` : ''}</li>`).join('')}</ul>
+    <ul class="list">${st.players.map((p) => `<li><span>${esc(p.name)}${p.host ? ' <span class="chip">host</span>' : ''}${p.bot ? ' <span class="chip">bot</span>' : ''}</span>
+      <span class="row" style="flex:0 0 auto;gap:6px">${host && st.debug ? `<select class="role-pick" data-drole="${p.id}">${[['', 'Random role'], ['vampire', 'Vampire'], ['hunter', 'Hunter'], ['priest', 'Priest'], ['human', 'Human']].map(([v, l]) => `<option value="${v}"${(p.forcedRole || '') === v ? ' selected' : ''}>${l}</option>`).join('')}</select>` : ''}${host && !p.host ? `<button class="small ghost" data-act="kick" data-id="${p.id}">Remove</button>` : ''}</span></li>`).join('')}</ul>
+    ${host && st.debug ? '<p class="small muted">Debug: pick roles to test a situation, or leave them random.</p>' : ''}
     <p class="small muted">Needs at least ${st.minPlayers} players. 6–9 is best.</p>
   </div>
   <div class="card">
@@ -250,6 +259,7 @@ function viewLobby(st) {
     <label class="check"><input type="checkbox" data-act="debug" ${st.debug ? 'checked' : ''}> Debug mode (bots, fake scans)</label>
     ${st.debug ? `
       <label class="check"><input type="checkbox" data-act="fast" ${st.fast ? 'checked' : ''}> Fast timers (everything ×4 quicker)</label>
+      <label class="check"><input type="checkbox" data-act="auto" ${st.botsAuto ? 'checked' : ''}> Bots act on their own</label>
       <div style="height:8px"></div><button class="ghost" data-act="addBot">Add a bot</button>` : ''}
     <button class="ghost" data-act="cards">Print QR cards</button>
     <div style="height:6px"></div>
@@ -382,13 +392,32 @@ function roleCard(st) {
 }
 
 function viewDebug(st) {
+  const t = now();
   const sites = Array.from({ length: 10 }, (_, i) => `<button class="small ghost" data-act="dscan" data-site="${i + 1}">${i + 1}</button>`).join(' ');
-  const rows = st.players.map((p) => `<li><span>${esc(p.name)} <span class="small muted">${esc(p.role || '')}${p.thirst != null ? ` · thirst ${p.thirst}%` : ''}${p.bitten ? ' · bitten' : ''}${p.stakes ? ` · ${p.stakes} stake` : ''}</span></span></li>`).join('');
+  const cmd = (c, label, extra = '') => `<button class="small ghost" data-act="dcmd" data-cmd="${c}"${extra}>${label}</button>`;
+  const rows = st.players.map((p) => {
+    const id = ` data-id="${p.id}"`;
+    const vamp = p.team === 'vampires';
+    const btns = [];
+    if (p.alive && p.bot) btns.push(`<button class="small" data-act="playAs"${id}>Play as</button>`);
+    if (p.alive && p.bot) btns.push(cmd('botTask', 'Task ✓', id + ' data-ok="1"'), cmd('botTask', 'Task ✗', id));
+    if (p.alive && vamp) {
+      btns.push(cmd('thirst', 'Thirst 0', id + ' data-value="0"'), cmd('thirst', '50', id + ' data-value="50"'), cmd('thirst', '90', id + ' data-value="90"'));
+      if (p.turnReadyAt > t) btns.push(cmd('readyTurn', 'Ready to turn', id));
+    }
+    if (p.alive && p.bitten) btns.push(cmd('turnNow', 'Turn now', id));
+    if (p.alive) btns.push(cmd('stake', '+ Stake', id), cmd('kill', 'Kill', id));
+    return `<li style="display:block"><div><b>${esc(p.name)}</b>${p.controlled ? ' <span class="chip">you control</span>' : ''} <span class="small muted">${esc(p.role || '')}${p.thirst != null ? ` · thirst ${p.thirst}%` : ''}${p.bitten ? ` · bitten, turns ${cd(p.bitten.turnsAt)}` : ''}${p.stakes ? ` · ${p.stakes} stake` : ''}${p.alive ? '' : ' · dead'}</span></div>
+      <div class="dbg-btns">${btns.join(' ')}</div></li>`;
+  }).join('');
   return `<div class="card dark"><h3 style="margin-top:0">Debug</h3>
-    <p class="small muted">Pretend to scan a site:</p><div>${sites}</div>
-    <p class="small muted" style="margin-top:12px">Spawn a group task now:</p>
-    <div>${['ordering', 'describe', 'hold', 'stations', 'tithe'].map((k) => `<button class="small ghost" data-act="dgroup" data-type="${k}">${k}</button>`).join(' ')}</div>
-    <ul class="list" style="margin-top:10px">${rows}</ul>
+    <label class="check" style="color:inherit"><input type="checkbox" data-act="auto" ${st.botsAuto ? 'checked' : ''}> Bots act on their own</label>
+    <p class="small muted">Off: bots only play their part in group tasks. Bots you are playing as never act on their own.</p>
+    <div class="dbg-btns">${cmd('leechNow', 'Leech event now')} ${cmd('spawnSolo', 'New solo task')} ${cmd('doom', '+3 doom', ' data-n="3"')}</div>
+    <p class="small muted" style="margin-top:12px">Pretend to scan a site:</p><div class="dbg-btns">${sites}</div>
+    <p class="small muted" style="margin-top:12px">Spawn a group task (two bots join it):</p>
+    <div class="dbg-btns">${['ordering', 'describe', 'hold', 'stations', 'tithe'].map((k) => `<button class="small ghost" data-act="dgroup" data-type="${k}">${k}</button>`).join(' ')}</div>
+    <h3>Everyone</h3><ul class="list">${rows}</ul>
     <h3>Tasks (with who's on them)</h3>${taskRows(st, true)}
     <h3>Full timeline</h3>${feedRows((st.events || []).slice(-40))}</div>`;
 }
@@ -874,7 +903,7 @@ document.addEventListener('click', async (e) => {
       } catch (err) { toast(err.message, 'error'); }
       return;
     }
-    case 'leave': saveSess(null); closeAll(); Sound.setActive(false); return connect();
+    case 'leave': saveSess(null); saveHostSess(null); closeAll(); Sound.setActive(false); return connect();
     case 'kick': return act('kick', { id: b.dataset.id });
     case 'addBot': return act('addBot');
     case 'start': return act('start');
@@ -887,6 +916,24 @@ document.addEventListener('click', async (e) => {
     case 'closeScan': return closeScanner();
     case 'dscan': { const j = await act('debugScan', { site: Number(b.dataset.site) }); if (j && j.reply) openTask(j.reply); return; }
     case 'dgroup': return act('debugGroup', { groupType: b.dataset.type });
+    case 'dcmd': return act('debugCmd', { cmd: b.dataset.cmd, id: b.dataset.id, ok: !!b.dataset.ok, value: b.dataset.value, n: b.dataset.n });
+    case 'playAs': {
+      const j = await act('debugAs', { id: b.dataset.id });
+      if (!j || !j.reply) return;
+      closeAll();
+      saveHostSess(S.hostSess || S.sess);
+      saveSess({ game: S.sess.game, secret: j.reply.secret });
+      S.showRole = true;
+      return connect();
+    }
+    case 'backHost': {
+      await act('debugRelease', {}, true);
+      closeAll();
+      saveSess(S.hostSess);
+      saveHostSess(null);
+      S.showRole = false;
+      return connect();
+    }
     case 'closeTask': closeTask(); return render();
     case 'reopenTask': return openTask({ site: S.st.task.site, taskId: S.st.task.id });
     case 'leaveTask': await act('leaveTask'); return closeTask();
@@ -917,6 +964,8 @@ document.addEventListener('change', (e) => {
   if (el.dataset.opt) return act('options', { [el.dataset.opt]: el.value });
   if (el.dataset.act === 'debug') return act('debug', { on: el.checked });
   if (el.dataset.act === 'fast') return act('options', { fast: el.checked });
+  if (el.dataset.act === 'auto') return act('debugAuto', { on: el.checked });
+  if (el.dataset.drole) return act('debugRole', { id: el.dataset.drole, role: el.value || null });
 });
 
 // Live countdowns.
@@ -929,6 +978,8 @@ setInterval(() => {
 setInterval(() => { if (S.sess && !document.hidden) fetch('/healthz', { cache: 'no-store' }).catch(() => {}); }, 4 * 60 * 1000);
 
 S.sess = loadSess();
+S.hostSess = loadHostSess();
+if (S.hostSess && (!S.sess || S.hostSess.game !== S.sess.game)) saveHostSess(null);
 connect();
 
 // Same as False Colours: opens instantly from the home screen, even while a sleeping free server wakes.

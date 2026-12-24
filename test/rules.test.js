@@ -455,4 +455,86 @@ test('debug game with bots runs to an end without errors', () => {
   assert.strictEqual(g.phase, 'over');
 });
 
+// ---------- debug controls ----------
+function debugGame(nBots = 5) {
+  const g = new Game('7', T0);
+  const host = g.addPlayer('Host', { host: true });
+  g.setDebug(true);
+  const bots = [];
+  for (let i = 0; i < nBots; i++) bots.push(g.addPlayer(`Bot ${i}`, { bot: true }));
+  return { g, host, bots, act: (type, extra = {}, who = host) => g.handle(who.secret, { type, ...extra }, T0) };
+}
+
+test('debug: the host can choose roles in the lobby', () => {
+  const { g, host, bots, act } = debugGame();
+  act('debugRole', { id: host.player.id, role: 'vampire' });
+  act('debugRole', { id: bots[0].player.id, role: 'priest' });
+  act('debugRole', { id: bots[1].player.id, role: 'vampire' }); // moves the vampire
+  assert.strictEqual(g.forcedRoles.get(host.player.id), undefined);
+  act('debugRole', { id: host.player.id, role: 'vampire' });
+  act('start');
+  assert.strictEqual(host.player.role, 'vampire');
+  assert.strictEqual(bots[0].player.role, 'priest');
+  assert.strictEqual([...g.players.values()].filter((p) => p.role === 'vampire').length, 1);
+  assert.strictEqual([...g.players.values()].filter((p) => p.role === 'hunter').length, 1);
+});
+
+test('debug: playing as a bot hands over its seat and pauses it', () => {
+  const { g, bots, act } = debugGame();
+  act('start');
+  const r = act('debugAs', { id: bots[2].player.id });
+  assert.strictEqual(r.reply.secret, bots[2].secret);
+  assert.ok(bots[2].player.controlled);
+  const v = g.viewFor(r.reply.secret, T0);
+  assert.strictEqual(v.me.id, bots[2].player.id);
+  g.handle(r.reply.secret, { type: 'debugRelease' }, T0);
+  assert.ok(!bots[2].player.controlled);
+  assert.throws(() => act('debugAs', { id: g.hostId }), /only play as a bot/);
+});
+
+test('debug: only the host, only in debug', () => {
+  const { g, bots, act } = debugGame();
+  act('start');
+  assert.throws(() => act('debugCmd', { cmd: 'leechNow' }, bots[0]), /Only the host/);
+  g.debug = false;
+  assert.throws(() => act('debugAs', { id: bots[0].player.id }), /Debug mode only/);
+});
+
+test('debug: shortcuts', () => {
+  const { g, bots, act } = debugGame(6);
+  act('start');
+  const vamp = [...g.players.values()].find((p) => p.team === 'vampires');
+  const human = [...g.players.values()].find((p) => p.team === 'humans' && p.bot);
+  act('debugCmd', { cmd: 'thirst', id: vamp.id, value: 85 });
+  assert.strictEqual(Math.round(vamp.thirst), 85);
+  act('debugCmd', { cmd: 'readyTurn', id: vamp.id });
+  g.bite(vamp, human.id, T0 + 10);
+  act('debugCmd', { cmd: 'turnNow', id: human.id });
+  g.tick(T0 + 20);
+  assert.strictEqual(human.team, 'vampires');
+  act('debugCmd', { cmd: 'leechNow' });
+  g.tick(T0 + 30);
+  assert.ok(vamp.leech);
+  act('debugCmd', { cmd: 'stake', id: bots[0].player.id });
+  assert.ok(bots[0].player.stakes >= 1);
+  const before = g.doom;
+  act('debugCmd', { cmd: 'doom', n: 2 });
+  assert.strictEqual(g.doom, before + 2);
+});
+
+test('debug: a bot can be told to do a task, and autopilot can be switched off', () => {
+  const { g, bots, act } = debugGame(6);
+  act('start');
+  const b = [...g.players.values()].find((p) => p.bot && p.team === 'humans');
+  const doom = g.doom;
+  act('debugCmd', { cmd: 'botTask', id: b.id, ok: false });
+  assert.strictEqual(g.doom, doom + 1);
+  assert.strictEqual(b.failed, 1);
+  act('debugAuto', { on: false });
+  for (const p of g.players.values()) p.botNextAt = 0;
+  const done = [...g.players.values()].reduce((s, p) => s + p.completed + p.failed, 0);
+  g.tickBots(T0 + 60000);
+  assert.strictEqual([...g.players.values()].reduce((s, p) => s + p.completed + p.failed, 0), done, 'idle bots do nothing on their own');
+});
+
 console.log(`\n${passed} passed`);

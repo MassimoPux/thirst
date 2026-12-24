@@ -233,3 +233,9 @@ label { display: block; font: 700 12px var(--head); letter-spacing: .1em; text-t
 .reconnect { position: fixed; left: 0; right: 0; bottom: 0; background: var(--gold); color: var(--ink); text-align: center; padding: 10px; font-weight: 700; z-index: 95; }
 
 button.mute { padding: 4px 9px; font-size: 16px; margin-bottom: 4px; }
+
+/* debug */
+.dbg-btns { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.dbg-btns button.small { padding: 6px 10px; font-size: 13px; }
+.dbg-banner { position: sticky; top: calc(4px + env(safe-area-inset-top)); z-index: 40; margin-top: 0; }
+select.role-pick { width: auto; padding: 4px 6px; font-size: 14px; }

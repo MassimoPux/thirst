@@ -44,7 +44,15 @@ No dependencies: plain Node.js (18+). Deploy to Render as a Web Service with `re
 3. Everyone joins with the 4-digit code or the lobby QR.
 4. The host starts the night.
 
-**Debug mode** (host, in the lobby) adds bots, fake scan buttons and fast timers, so the game can be tested alone. In debug mode the host sees everyone's role, and can spawn any group task on demand (it arrives with two bots already in it). Bots tell the host what they'd say out loud, such as their rune or the flame they're calling.
+**Debug mode** (host, in the lobby) lets you test the whole game alone:
+
+- **Bots:** add as many as you like. Untick **Bots act on their own** and they stay idle, apart from playing their part in group tasks.
+- **Pick roles in the lobby:** for example, make yourself the vampire, or a bot the Priest. Anyone left on "Random role" is dealt as usual.
+- **Play as any bot:** tap **Play as** and your phone takes that bot's seat, so you can do its tasks, leech, bite, stake or ring the bell as that bot. The bot stops acting on its own while you control it. **Back to me** returns you to your own seat.
+- **Shortcuts:** start a leech event now, add a solo task, add doom, set a vampire's thirst (0, 50 or 90%), make a vampire ready to turn, make a bitten player turn now, give anyone a stake, kill anyone, or have a bot do a task and pass or fail it.
+- **Also:** fake scans for Sites 1–10, spawn any group task with two bots already in it, fast timers (×4), and a panel showing everyone's role, thirst and bites, plus the full timeline.
+
+Bots tell you what they'd say out loud in group tasks, such as their grave mark or the colour of their fire.
 
 ## Rules in the app
 

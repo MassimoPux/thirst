@@ -98,6 +98,8 @@ class Game {
     this.fast = false;
     this.debug = false;
     this.botCount = 0;
+    this.botsAuto = true;          // debug: bots act on their own
+    this.forcedRoles = new Map();  // debug: player id -> role chosen in the lobby
     this.siteNames = SITE_CODES.map(() => ''); // kept between games
     this.townSquare = 1;
     this.players = new Map();
@@ -165,6 +167,7 @@ class Game {
       lastResult: null,                // last group task this player was in
       completed: 0, failed: 0,
       tempSeed: rand() * 1000, botNextAt: 0,
+      controlled: false,             // debug: the host is playing as this bot
     });
   }
 
@@ -188,12 +191,15 @@ class Game {
     this.debug = !!on;
     if (!this.debug) {
       this.fast = false;
+      this.botsAuto = true;
+      this.forcedRoles.clear();
       for (const p of [...this.players.values()]) if (p.bot) this.removePlayer(p.id);
     }
   }
 
   removePlayer(id) {
     this.players.delete(id);
+    this.forcedRoles.delete(id);
     for (const [s, pid] of this.sessions) if (pid === id) this.sessions.delete(s);
   }
 
@@ -204,9 +210,15 @@ class Game {
     if (all.length < min) fail(`You need at least ${min} players.`);
     this.resetRound();
     for (const p of all) this.freshPlayer(p);
-    const roles = ['vampire', 'hunter', 'priest'];
-    all.forEach((p, i) => {
-      p.role = roles[i] || 'human';
+    // Debug mode can fix some roles in the lobby; everyone else is dealt as usual.
+    const forced = this.debug ? new Map([...this.forcedRoles].filter(([id]) => this.players.has(id))) : new Map();
+    const deck = ['vampire', 'hunter', 'priest'];
+    for (const r of forced.values()) { const i = deck.indexOf(r); if (i >= 0) deck.splice(i, 1); }
+    const unforced = all.filter((p) => !forced.has(p.id));
+    if ([...forced.values()].includes('vampire') === false && forced.size && !unforced.length) fail('Someone has to be the vampire.');
+    const dealt = new Map(unforced.map((p, i) => [p.id, deck[i] || 'human']));
+    all.forEach((p) => {
+      p.role = forced.get(p.id) || dealt.get(p.id);
       p.team = p.role === 'vampire' ? 'vampires' : 'humans';
       if (p.role === 'hunter') p.stakes = 1;
       if (p.role === 'vampire') { p.thirstAt = now; p.turnReadyAt = now + this.t('turnCooldown'); }
@@ -772,14 +784,15 @@ class Game {
   // Simple bots for testing alone.
   tickBots(now) {
     let changed = false;
-    for (const b of this.living().filter((q) => q.bot)) {
-      // Group tasks: bots play roughly in order.
+    for (const b of this.living().filter((q) => q.bot && !q.controlled)) {
+      // Group tasks: bots play their part even with autopilot off.
       const task = b.taskId && this.tasks.get(b.taskId);
       if (task && task.kind === 'collab' && task.begunAt) {
         try { if (GROUP[task.type].bot(this, task, b, now)) changed = true; } catch (e) { if (!(e instanceof GameError)) throw e; }
         if (this.phase !== 'running') return true;
         continue;
       }
+      if (!this.botsAuto) continue; // everything below is the bot's own initiative
       if (b.leech && rand() < 0.15) {
         const targets = this.humans().filter((q) => q.id !== b.lastLeechTarget);
         if (targets.length) { const q = pick(targets); this.leechStart(b, q.id, now); b.leech.holdStart = now - 20000; this.leechEnd(b, now); changed = true; }
@@ -840,6 +853,64 @@ class Game {
         if (!this.debug) fail('Debug mode only.');
         this.requireLiving(p);
         return { broadcast: true, reply: this.openSite(p, Number(a.site), now) };
+      }
+      // ----- debug controls (host only) -----
+      case 'debugRole': {
+        needHost(); needLobby();
+        if (!this.debug) fail('Debug mode only.');
+        if (!this.players.has(a.id)) fail('No such player.');
+        if (a.role && !ROLE_NAMES[a.role]) fail('Unknown role.');
+        if (a.role === 'vampire' || a.role === 'hunter' || a.role === 'priest') {
+          for (const [id, r] of this.forcedRoles) if (r === a.role) this.forcedRoles.delete(id); // only one of each
+        }
+        if (a.role) this.forcedRoles.set(a.id, a.role); else this.forcedRoles.delete(a.id);
+        return { broadcast: true };
+      }
+      case 'debugAuto': needHost(); if (!this.debug) fail('Debug mode only.'); this.botsAuto = !!a.on; return { broadcast: true };
+      case 'debugAs': {
+        // The host takes over a bot: their phone switches to the bot's seat.
+        needHost();
+        if (!this.debug) fail('Debug mode only.');
+        const q = this.get(a.id);
+        if (!q || !q.bot) fail('You can only play as a bot.');
+        const secret = [...this.sessions].find(([, id]) => id === q.id)?.[0];
+        if (!secret) fail('That bot has no seat.');
+        q.controlled = true;
+        return { broadcast: true, reply: { secret, name: q.name } };
+      }
+      case 'debugRelease': {
+        // Sent from the bot's seat when the host switches back.
+        if (!this.debug || !p.bot) fail('Debug mode only.');
+        p.controlled = false;
+        p.botNextAt = now + 5000;
+        return { broadcast: true };
+      }
+      case 'debugCmd': {
+        needHost();
+        if (!this.debug) fail('Debug mode only.');
+        if (this.phase !== 'running') fail('The game is not running.');
+        const q = a.id ? this.get(a.id) : null;
+        const needQ = () => { if (!q) fail('No such player.'); };
+        switch (a.cmd) {
+          case 'leechNow': this.nextLeechAt = now; break;
+          case 'spawnSolo': if (!this.spawnSolo(now)) fail('No free site.'); break;
+          case 'doom': this.addDoom(Number(a.n) || 1, now); break;
+          case 'kill': needQ(); if (!q.alive) fail('Already dead.'); this.kill(q, now, 'removed in debug'); this.event(now, 'death', `${q.name} fell down dead. They were a ${this.roleLabel(q)}.`, true); this.checkWin(now); break;
+          case 'stake': needQ(); q.stakes++; this.tell(now, q.id, 'A stake was slipped into your hands (debug).', 'stake'); break;
+          case 'thirst': needQ(); if (q.team !== 'vampires') fail('Only vampires thirst.'); this.updateThirst(q, now); q.thirst = clamp(Number(a.value) || 0, 0, 100); break;
+          case 'readyTurn': needQ(); if (q.team !== 'vampires') fail('Only vampires turn people.'); q.turnReadyAt = now; break;
+          case 'turnNow': needQ(); if (!q.bitten) fail('They have not been bitten.'); q.bitten.turnsAt = now; break;
+          case 'botTask': {
+            needQ();
+            if (!q.bot || !q.alive) fail('Only a living bot.');
+            const t = [...this.tasks.values()].find((x) => x.kind === 'solo' && !x.doer && !(x.garlic && q.team === 'vampires'));
+            if (!t) fail('No free solo task for them.');
+            this.openSite(q, t.site, now); this.startSolo(q, now); this.finishSolo(t, q, !!a.ok, now);
+            break;
+          }
+          default: fail('Unknown debug command.');
+        }
+        return { broadcast: true };
       }
       case 'debugGroup': {
         if (!this.debug || !host) fail('Debug mode only.');
@@ -908,7 +979,7 @@ class Game {
     if (!p) return null;
     const isHost = p.id === this.hostId;
     const base = {
-      game: this.code, phase: this.phase, now, isHost, debug: this.debug,
+      game: this.code, phase: this.phase, now, isHost, debug: this.debug, botsAuto: this.botsAuto,
       siteNames: this.siteNames, townSquare: this.townSquare,
       preset: this.preset, presetLabel: PRESETS[this.preset].label,
       me: { id: p.id, name: p.name, alive: p.alive },
@@ -919,7 +990,7 @@ class Game {
         ...base, fast: this.fast,
         presets: Object.entries(PRESETS).map(([k, v]) => ({ key: k, label: v.label })),
         minPlayers: this.debug ? 2 : FIXED.minPlayers,
-        players: [...this.players.values()].map((q) => ({ id: q.id, name: q.name, bot: q.bot || undefined, host: q.id === this.hostId || undefined })),
+        players: [...this.players.values()].map((q) => ({ id: q.id, name: q.name, bot: q.bot || undefined, host: q.id === this.hostId || undefined, forcedRole: this.debug ? this.forcedRoles.get(q.id) || null : undefined })),
       };
     }
 
@@ -935,6 +1006,7 @@ class Game {
           thirst: q.team === 'vampires' ? Math.round(q.thirst) : undefined,
           bitten: q.bitten ? { by: this.get(q.bitten.by)?.name, turnsAt: q.bitten.turnsAt } : undefined,
           leeching: q.leech ? true : undefined, completed: q.completed, failed: q.failed,
+          controlled: q.controlled || undefined, turnReadyAt: q.team === 'vampires' ? q.turnReadyAt : undefined,
         });
       }
       return o;
